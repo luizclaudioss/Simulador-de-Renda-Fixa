@@ -1288,6 +1288,127 @@ td.best-cell {
   }
 }
 
+/* Runway / Duração do Patrimônio */
+.rw-inline-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.rw-pill-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rw-pill-stat strong {
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rw-real-badge {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: transparent;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 600;
+}
+
+.rw-real-badge.negative {
+  color: #e11d48;
+  background: rgba(225, 29, 72, 0.1);
+}
+
+.rw-params-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 16px;
+  align-items: end;
+}
+
+.rw-params-grid .eq-field input {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+}
+
+.rw-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.rw-checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rw-base-row {
+  background: var(--accent-soft);
+}
+
+.rw-depleted-row {
+  opacity: 0.65;
+}
+
+.rw-muted-cell {
+  color: var(--text-muted);
+}
+
+.rw-status-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.rw-status-active {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.rw-status-depleted {
+  background: rgba(225, 29, 72, 0.12);
+  color: #e11d48;
+}
+
+@media (max-width: 960px) {
+  .rw-params-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rw-inline-summary {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .rw-params-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Print / Export PDF layout */
 @media print {
   @page {

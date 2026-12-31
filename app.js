@@ -953,9 +953,32 @@
     }
   }
 
-  function setSyncStatus(mode, text) {
-    if (syncStatusEl) syncStatusEl.className = `sync-status ${mode}`;
+  function setSyncStatus(mode, text, title = "") {
+    if (syncStatusEl) {
+      syncStatusEl.className = `sync-status ${mode}`;
+      syncStatusEl.title = title;
+    }
     if (syncTextEl) syncTextEl.textContent = text;
+  }
+
+  function formatBcbDate(date) {
+    return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
+  }
+
+  async function fetchBcbSeries(seriesCode, startParam, endParam, signal) {
+    const rangedUrl = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${seriesCode}/dados?formato=json&dataInicial=${startParam}&dataFinal=${endParam}`;
+    const res = await fetch(rangedUrl, { signal });
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json) && json.length > 0) return json;
+    }
+    // Fallback to ultimos/20 if ranged query fails (e.g. HTTP 400/406 or empty range)
+    const fallbackUrl = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${seriesCode}/dados/ultimos/20?formato=json`;
+    const fbRes = await fetch(fallbackUrl, { signal });
+    if (!fbRes.ok) {
+      throw new Error(`SGS ${seriesCode}: HTTP ${fbRes.status}`);
+    }
+    return fbRes.json();
   }
 
   async function syncFromBCB() {
@@ -963,24 +986,29 @@
     if (refreshBtn) refreshBtn.disabled = true;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), 15000);
 
+    let ipcaJson;
+    let cdiJson;
     try {
-      // Go back 2 months from the latest local entry so revisions are caught and no gaps occur even after long periods
-      let startParam = "01/01/2000";
+      // Go back 2 months from the latest local entry so revisions are caught and no gaps occur (capped to 9 years per BCB rules)
+      const now = new Date();
+      let startDate = new Date(now.getFullYear() - 2, now.getMonth(), 1);
       if (DATA.length) {
         const lastYm = DATA[DATA.length - 1].m;
         const [ly, lm] = lastYm.split("-").map((n) => parseInt(n, 10));
-        const d = new Date(ly, lm - 1 - 2, 1);
-        startParam = `01/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+        startDate = new Date(ly, lm - 1 - 2, 1);
       }
-      const urlIpca = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=${startParam}`;
-      const urlCdi = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.4391/dados?formato=json&dataInicial=${startParam}`;
+      const minStart = new Date(now.getFullYear() - 9, now.getMonth(), 1);
+      if (startDate < minStart) startDate = minStart;
+
+      const startParam = formatBcbDate(startDate);
+      const endParam = formatBcbDate(now);
       const urlCdiLive = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.4389/dados/ultimos/1?formato=json";
 
-      const [resIpca, resCdi, resCdiLive] = await Promise.all([
-        fetch(urlIpca, { signal: controller.signal }),
-        fetch(urlCdi, { signal: controller.signal }),
+      const [ipcaData, cdiData, resCdiLive] = await Promise.all([
+        fetchBcbSeries(433, startParam, endParam, controller.signal),
+        fetchBcbSeries(4391, startParam, endParam, controller.signal),
         fetch(urlCdiLive, { signal: controller.signal }).catch(() => null),
       ]);
 
@@ -996,56 +1024,75 @@
         } catch (_) {}
       }
 
-      if (!resIpca.ok || !resCdi.ok) {
-        throw new Error(`HTTP ${resIpca.status}/${resCdi.status}`);
+      if (!Array.isArray(ipcaData) || !Array.isArray(cdiData)) {
+        throw new Error("Resposta inválida do BCB");
       }
 
-      const [ipcaJson, cdiJson] = await Promise.all([resIpca.json(), resCdi.json()]);
-      const ipcaMap = new Map();
-      const cdiMap = new Map();
-
-      for (const item of ipcaJson) {
-        const ym = `${item.data.slice(6, 10)}-${item.data.slice(3, 5)}`;
-        ipcaMap.set(ym, parseFloat(item.valor));
-      }
-      for (const item of cdiJson) {
-        const ym = `${item.data.slice(6, 10)}-${item.data.slice(3, 5)}`;
-        cdiMap.set(ym, parseFloat(item.valor));
-      }
-
-      const existingMap = new Map(DATA.map((r) => [r.m, r]));
-      let addedCount = 0;
-
-      for (const [ym, ipcaVal] of ipcaMap.entries()) {
-        if (!cdiMap.has(ym)) continue; // Only closed months with both IPCA and CDI
-        const cdiVal = cdiMap.get(ym);
-        if (!Number.isFinite(ipcaVal) || !Number.isFinite(cdiVal)) continue;
-
-        if (!existingMap.has(ym)) addedCount++;
-        existingMap.set(ym, { m: ym, ipca: ipcaVal, cdi: cdiVal });
-      }
-
-      DATA = Array.from(existingMap.values()).sort((a, b) => a.m.localeCompare(b.m));
-      window.LIVE_RATES.ipca12m = computeTrailing12mIpca(DATA);
-      window.LIVE_RATES.source = "live";
-      window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: { ...window.LIVE_RATES } }));
-
-      rebuildFullIndex();
-      populateDateSelectors(addedCount > 0);
-      renderAnnualTable();
-      render();
-
-      const latestLabel = DATA.length ? formatMonthLabel(DATA[DATA.length - 1].m) : "—";
-      const suffix = addedCount > 0 ? ` (+${addedCount} novo${addedCount > 1 ? "s" : ""})` : "";
-      setSyncStatus("live", `BCB ao vivo até ${latestLabel}${suffix}`);
-    } catch (_) {
+      ipcaJson = ipcaData;
+      cdiJson = cdiData;
+    } catch (err) {
+      console.error("[BCB Sync]", err);
       window.LIVE_RATES.source = "offline";
-      window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: { ...window.LIVE_RATES } }));
+      try {
+        window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: { ...window.LIVE_RATES } }));
+      } catch (uiErr) {
+        console.error("[BCB Sync UI]", uiErr);
+      }
       const latestLabel = DATA.length ? formatMonthLabel(DATA[DATA.length - 1].m) : "—";
-      setSyncStatus("offline", `Base local até ${latestLabel} (offline)`);
+      const reason = err && err.name === "AbortError" ? "tempo esgotado (15s)" : (err && err.message) || "erro de rede";
+      setSyncStatus("offline", `Base local até ${latestLabel} (offline)`, `Falha na sincronização: ${reason}`);
+      clearTimeout(timer);
+      if (refreshBtn) refreshBtn.disabled = false;
+      return;
     } finally {
       clearTimeout(timer);
       if (refreshBtn) refreshBtn.disabled = false;
+    }
+
+    // Parse and merge fetched data outside the network catch so UI errors never look like offline failures
+    const ipcaMap = new Map();
+    const cdiMap = new Map();
+
+    for (const item of ipcaJson) {
+      if (!item || typeof item.data !== "string") continue;
+      const ym = `${item.data.slice(6, 10)}-${item.data.slice(3, 5)}`;
+      ipcaMap.set(ym, parseFloat(item.valor));
+    }
+    for (const item of cdiJson) {
+      if (!item || typeof item.data !== "string") continue;
+      const ym = `${item.data.slice(6, 10)}-${item.data.slice(3, 5)}`;
+      cdiMap.set(ym, parseFloat(item.valor));
+    }
+
+    const existingMap = new Map(DATA.map((r) => [r.m, r]));
+    let addedCount = 0;
+
+    for (const [ym, ipcaVal] of ipcaMap.entries()) {
+      if (!cdiMap.has(ym)) continue; // Only closed months with both IPCA and CDI
+      const cdiVal = cdiMap.get(ym);
+      if (!Number.isFinite(ipcaVal) || !Number.isFinite(cdiVal)) continue;
+
+      if (!existingMap.has(ym)) addedCount++;
+      existingMap.set(ym, { m: ym, ipca: ipcaVal, cdi: cdiVal });
+    }
+
+    DATA = Array.from(existingMap.values()).sort((a, b) => a.m.localeCompare(b.m));
+    window.LIVE_RATES.ipca12m = computeTrailing12mIpca(DATA);
+    window.LIVE_RATES.source = "live";
+
+    const latestLabel = DATA.length ? formatMonthLabel(DATA[DATA.length - 1].m) : "—";
+    const suffix = addedCount > 0 ? ` (+${addedCount} novo${addedCount > 1 ? "s" : ""})` : "";
+    setSyncStatus("live", `BCB ao vivo até ${latestLabel}${suffix}`, `Atualizado com sucesso via API SGS do Banco Central`);
+
+    rebuildFullIndex();
+    populateDateSelectors(addedCount > 0);
+    renderAnnualTable();
+    render();
+
+    try {
+      window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: { ...window.LIVE_RATES } }));
+    } catch (uiErr) {
+      console.error("[BCB Sync UI]", uiErr);
     }
   }
 

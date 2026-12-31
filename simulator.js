@@ -595,7 +595,10 @@
         simState.expSelic = e.detail.cdi;
         expSelicEl.value = simState.expSelic.toFixed(2);
       }
-      renderSimulator();
+      const panel = document.getElementById("tab-simulator");
+      if (panel && panel.classList.contains("active")) {
+        renderSimulator();
+      }
     });
 
     document.querySelectorAll("#simModeSelector .seg-btn").forEach((btn) => {

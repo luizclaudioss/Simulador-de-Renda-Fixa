@@ -47,12 +47,16 @@
       <button type="button" class="tab-btn" data-tab="simulator" role="tab" aria-selected="false">
         Simulador com Data de Resgate
       </button>
+      <button type="button" class="tab-btn" data-tab="runway" role="tab" aria-selected="false">
+        Duração do Patrimônio
+      </button>
     </nav>
     <div class="mobile-tab-bar">
       <select id="mobileTabSelect" aria-label="Selecionar seção">
         <option value="history">Série Histórica (desde 2000)</option>
         <option value="comparator">Comparador &amp; Equivalência de Taxas</option>
         <option value="simulator">Simulador com Data de Resgate</option>
+        <option value="runway">Duração do Patrimônio</option>
       </select>
     </div>
 
@@ -497,11 +501,169 @@
         </p>
       </footer>
     </main>
+
+    <main id="tab-runway" class="tab-panel">
+      <section class="controls-card">
+        <div class="control-group">
+          <label class="control-label">Visualização do Gráfico</label>
+          <div class="segmented" id="rwViewSelector">
+            <button type="button" class="seg-btn active" data-view="real">Saldo Real (R$ de hoje)</button>
+            <button type="button" class="seg-btn" data-view="nominal">Saldo Nominal (R$)</button>
+            <button type="button" class="seg-btn" data-view="flow">Fluxo Anual (Real)</button>
+          </div>
+        </div>
+
+        <div class="rw-inline-summary">
+          <span class="rw-pill-stat">Saque inicial: <strong id="rwNetWithdrawDisplay">R$ 6.000,00</strong>/mês</span>
+          <span class="rw-pill-stat rw-real-badge" id="rwRealRateBadge">Taxa real: +5,07% a.a.</span>
+        </div>
+
+        <div class="control-group rates-group">
+          <div class="rates-header">
+            <label class="control-label">Premissas da Carteira e Fluxo Mensal (salvas localmente no navegador)</label>
+            <div class="rates-actions">
+              <button type="button" id="rwUseBcbIpcaBtn" class="mini-btn">Usar IPCA 12M (BCB)</button>
+              <button type="button" id="rwResetBtn" class="mini-btn">Restaurar padrões</button>
+            </div>
+          </div>
+
+          <div class="rw-params-grid">
+            <label class="eq-field">
+              <span>Carteira Líquida (R$)</span>
+              <input type="number" id="rwPortfolio" step="1000" min="0" value="1000000" />
+            </label>
+            <label class="eq-field">
+              <span>Reserva / Previdência (R$)</span>
+              <input type="number" id="rwReserve" step="1000" min="0" value="0" />
+            </label>
+            <label class="eq-field">
+              <span>Gasto Mensal Inicial (R$)</span>
+              <input type="number" id="rwExpense" step="100" min="0" value="8000" />
+            </label>
+            <label class="eq-field">
+              <span>Renda / Salário Mensal (R$)</span>
+              <input type="number" id="rwSalary" step="100" min="0" value="2000" />
+            </label>
+            <label class="eq-field">
+              <span>IPCA / Reajuste Gastos (% a.a.)</span>
+              <input type="number" id="rwIpca" step="0.1" value="5.00" />
+            </label>
+            <label class="eq-field">
+              <span>Reajuste Renda / Salário (% a.a.)</span>
+              <input type="number" id="rwSalaryAdj" step="0.1" value="5.00" />
+            </label>
+            <label class="eq-field">
+              <span>Rentab. Nominal Líquida (% a.a.)</span>
+              <input type="number" id="rwNominal" step="0.05" value="10.32" />
+            </label>
+            <label class="eq-field">
+              <span>Ano Inicial / Horizonte (anos)</span>
+              <div class="sim-dual-input">
+                <div class="sim-dual-field">
+                  <input type="number" id="rwStartYear" step="1" min="2000" max="2200" value="2027" aria-label="Ano inicial" />
+                  <small>Início</small>
+                </div>
+                <div class="sim-dual-field">
+                  <input type="number" id="rwMaxYears" step="5" min="10" max="100" value="60" aria-label="Horizonte em anos" />
+                  <small>Anos</small>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <label class="rw-checkbox-row">
+            <input type="checkbox" id="rwIncludeReserve" />
+            <span>Incluir Reserva / Previdência no saldo inicial dos saques mensais (desmarcado = comparada apenas como cenário adicional)</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="kpi-grid" id="rwKpiGrid"></section>
+
+      <section class="chart-card">
+        <div class="chart-header">
+          <div>
+            <h2 id="rwChartTitle">Evolução do Saldo Final Real</h2>
+            <p class="chart-sub" id="rwChartSub"></p>
+          </div>
+          <div class="chart-actions">
+            <button type="button" id="downloadRunwayPngBtn" class="mini-btn">Baixar gráfico (PNG)</button>
+          </div>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="rwChart"></canvas>
+        </div>
+      </section>
+
+      <section class="table-card">
+        <div class="table-header">
+          <div>
+            <h2>Comparativo de Cenários</h2>
+            <p class="chart-sub">Sensibilidade de ±1,0 p.p. na rentabilidade nominal e impacto da renda/reserva adicional</p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table id="rwScenariosTable">
+            <thead>
+              <tr>
+                <th>Cenário</th>
+                <th>Nominal (% a.a.)</th>
+                <th>IPCA (% a.a.)</th>
+                <th>Real (% a.a.)</th>
+                <th>Renda Perpétua (R$/mês)</th>
+                <th>Duração (c/ renda)</th>
+                <th>Duração (s/ renda)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="table-card">
+        <div class="table-header">
+          <div>
+            <h2>Projeção Ano a Ano</h2>
+            <p class="chart-sub" id="rwTableSub"></p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table id="rwTable">
+            <thead>
+              <tr>
+                <th>Ano</th>
+                <th>Saldo Inicial</th>
+                <th>Gasto/mês</th>
+                <th>Renda/mês</th>
+                <th>Saque/mês</th>
+                <th>Saque Anual</th>
+                <th>Rend. Nominal</th>
+                <th>Saldo Nominal</th>
+                <th>Infl. Acum.</th>
+                <th>Saldo Real</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          <strong>Metodologia:</strong> Simulação com capitalização composta mensal: taxas anuais nominais, IPCA e reajuste salarial são convertidas por <code>(1 + taxa)^(1/12) - 1</code>.
+          A taxa real equivalente segue a equação de Fisher: <code>(1 + Nominal)/(1 + IPCA) - 1</code>.
+          A renda perpétua real preserva o poder de compra do saldo inicial indefinidamente (sem consumir o principal real).
+          Os valores digitados ficam salvos apenas no <code>localStorage</code> do seu navegador.
+        </p>
+      </footer>
+    </main>
   </div>
 
   <script src="data.js"></script>
   <script src="app.js"></script>
   <script src="comparator.js"></script>
   <script src="simulator.js"></script>
+  <script src="runway.js"></script>
 </body>
 </html>

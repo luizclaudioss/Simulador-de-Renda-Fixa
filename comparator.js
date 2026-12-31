@@ -391,7 +391,12 @@
         const v = parseFloat(amountEl.value);
         if (!Number.isFinite(v) || v <= 0) return;
         compState.amount = v;
-        renderAllComparator();
+        updateLiveRatesBadge();
+      renderEquivalence();
+      const panel = document.getElementById("tab-comparator");
+      if (panel && panel.classList.contains("active")) {
+        renderComparisonOutputs();
+      }
       });
     }
 
@@ -493,7 +498,12 @@
         if (!Number.isFinite(v) || v <= -100) return;
         userEditedCompIpca = true;
         compState.ipca = v;
-        renderAllComparator();
+        updateLiveRatesBadge();
+      renderEquivalence();
+      const panel = document.getElementById("tab-comparator");
+      if (panel && panel.classList.contains("active")) {
+        renderComparisonOutputs();
+      }
       });
     }
 
@@ -504,7 +514,12 @@
         if (!Number.isFinite(v) || v < 0) return;
         userEditedCompCdi = true;
         compState.cdi = v;
-        renderAllComparator();
+        updateLiveRatesBadge();
+      renderEquivalence();
+      const panel = document.getElementById("tab-comparator");
+      if (panel && panel.classList.contains("active")) {
+        renderComparisonOutputs();
+      }
       });
     }
 
@@ -521,7 +536,12 @@
         compState.ipca = e.detail.ipca12m;
         if (compIpcaProjEl) compIpcaProjEl.value = compState.ipca.toFixed(2);
       }
-      renderAllComparator();
+      updateLiveRatesBadge();
+      renderEquivalence();
+      const panel = document.getElementById("tab-comparator");
+      if (panel && panel.classList.contains("active")) {
+        renderComparisonOutputs();
+      }
     });
 
     // Re-render comparator chart when theme changes (only when visible)
