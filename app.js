@@ -22,7 +22,7 @@
   function loadCustomRates() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (Array.isArray(saved) && saved.length > 0) {
+      if (Array.isArray(saved)) {
         return saved.map((item, idx) => ({
           id: item.id || `r_${Date.now()}_${idx}`,
           kind: item.kind === "pre" ? "pre" : "ipca",
@@ -147,6 +147,7 @@
   window.LIVE_RATES = {
     cdi: 13.65,
     ipca12m: computeTrailing12mIpca(DATA),
+    source: "local",
   };
 
   let fullIndex = {};
@@ -423,9 +424,36 @@
 
     const dpr = window.devicePixelRatio || 1;
     const padX = 28;
-    const legendRowH = legendItems.length ? 34 * dpr : 0;
-    const headerH = 66 * dpr + legendRowH;
     const padBottom = 20;
+    const logicalPadX = padX / dpr;
+    const srcLogicalW = src.width / dpr;
+    const maxRowW = srcLogicalW;
+
+    const measureCanvas = document.createElement("canvas");
+    const mCtx = measureCanvas.getContext("2d");
+    mCtx.font = "600 11.5px Inter, -apple-system, sans-serif";
+
+    const wrappedChips = [];
+    let rowX = 0;
+    let rowIdx = 0;
+    const chipGapX = 8;
+    const chipGapY = 6;
+    const chipH = 24;
+
+    for (const item of legendItems) {
+      const text = `${item.label}: ${item.vStr}`;
+      const w = Math.ceil(26 + mCtx.measureText(text).width);
+      if (rowX > 0 && rowX + w > maxRowW) {
+        rowIdx++;
+        rowX = 0;
+      }
+      wrappedChips.push({ item, text, x: rowX, row: rowIdx, w });
+      rowX += w + chipGapX;
+    }
+
+    const legendRows = legendItems.length ? rowIdx + 1 : 0;
+    const legendBlockH = legendRows ? legendRows * chipH + (legendRows - 1) * chipGapY + 12 : 0;
+    const headerH = Math.round((64 + legendBlockH) * dpr);
     const out = document.createElement("canvas");
     out.width = src.width + padX * 2;
     out.height = src.height + headerH + padBottom;
@@ -436,37 +464,34 @@
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    const leftX = padX / dpr;
     ctx.fillStyle = titleColor;
     ctx.font = "600 17px Inter, -apple-system, sans-serif";
-    ctx.fillText(title, leftX, 28);
+    ctx.fillText(title, logicalPadX, 28);
     ctx.fillStyle = subColor;
     ctx.font = "400 13px Inter, -apple-system, sans-serif";
-    ctx.fillText(subtitle, leftX, 48);
+    ctx.fillText(subtitle, logicalPadX, 48);
 
-    if (legendItems.length) {
-      let cx = leftX;
-      let cy = 62;
+    if (wrappedChips.length) {
+      const baseY = 60;
       ctx.font = "600 11.5px Inter, -apple-system, sans-serif";
-      for (const item of legendItems) {
-        const text = `${item.label}: ${item.vStr}`;
-        const w = 26 + ctx.measureText(text).width;
+      for (const chip of wrappedChips) {
+        const cx = logicalPadX + chip.x;
+        const cy = baseY + chip.row * (chipH + chipGapY);
         ctx.fillStyle = chipBg;
         ctx.strokeStyle = chipBorder;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(cx, cy, w, 24, 6);
+        ctx.roundRect(cx, cy, chip.w, chipH, 6);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = item.color;
+        ctx.fillStyle = chip.item.color;
         ctx.beginPath();
         ctx.roundRect(cx + 8, cy + 7.5, 9, 9, 2);
         ctx.fill();
 
         ctx.fillStyle = titleColor;
-        ctx.fillText(text, cx + 22, cy + 16);
-        cx += w + 8;
+        ctx.fillText(chip.text, cx + 22, cy + 16);
       }
     }
     ctx.restore();
@@ -860,6 +885,22 @@
     });
   }
 
+  function updateAnnualTableSubtitle(yearsMap) {
+    const subEl = document.getElementById("annualTableSub");
+    if (!subEl || !yearsMap.size) return;
+    const entries = Array.from(yearsMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    const firstYear = entries[0][0];
+    const [lastYear, lastRows] = entries[entries.length - 1];
+    if (lastRows.length >= 12) {
+      subEl.textContent = `Rentabilidade anual composta em cada ano-calendário (${firstYear} a ${lastYear} completos)`;
+    } else {
+      const lastComplete = entries.length > 1 ? entries[entries.length - 2][0] : firstYear;
+      const lastMonthIdx = parseInt(lastRows[lastRows.length - 1].m.slice(5, 7), 10) - 1;
+      const lastMonthName = MONTH_NAMES[lastMonthIdx] || "";
+      subEl.textContent = `Rentabilidade anual composta em cada ano-calendário (${firstYear} a ${lastComplete} completos; ${lastYear}* até ${lastMonthName})`;
+    }
+  }
+
   function renderAnnualTable() {
     const table = document.getElementById("annualTable");
     const thead = table.querySelector("thead");
@@ -871,6 +912,7 @@
       if (!yearsMap.has(y)) yearsMap.set(y, []);
       yearsMap.get(y).push(row);
     });
+    updateAnnualTableSubtitle(yearsMap);
 
     const seriesList = getSeriesConfig();
     thead.innerHTML = `
@@ -924,8 +966,16 @@
     const timer = setTimeout(() => controller.abort(), 10000);
 
     try {
-      const urlIpca = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados/ultimos/20?formato=json";
-      const urlCdi = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.4391/dados/ultimos/20?formato=json";
+      // Go back 2 months from the latest local entry so revisions are caught and no gaps occur even after long periods
+      let startParam = "01/01/2000";
+      if (DATA.length) {
+        const lastYm = DATA[DATA.length - 1].m;
+        const [ly, lm] = lastYm.split("-").map((n) => parseInt(n, 10));
+        const d = new Date(ly, lm - 1 - 2, 1);
+        startParam = `01/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+      }
+      const urlIpca = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=${startParam}`;
+      const urlCdi = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.4391/dados?formato=json&dataInicial=${startParam}`;
       const urlCdiLive = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.4389/dados/ultimos/1?formato=json";
 
       const [resIpca, resCdi, resCdiLive] = await Promise.all([
@@ -977,7 +1027,8 @@
 
       DATA = Array.from(existingMap.values()).sort((a, b) => a.m.localeCompare(b.m));
       window.LIVE_RATES.ipca12m = computeTrailing12mIpca(DATA);
-      window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: window.LIVE_RATES }));
+      window.LIVE_RATES.source = "live";
+      window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: { ...window.LIVE_RATES } }));
 
       rebuildFullIndex();
       populateDateSelectors(addedCount > 0);
@@ -988,6 +1039,8 @@
       const suffix = addedCount > 0 ? ` (+${addedCount} novo${addedCount > 1 ? "s" : ""})` : "";
       setSyncStatus("live", `BCB ao vivo até ${latestLabel}${suffix}`);
     } catch (_) {
+      window.LIVE_RATES.source = "offline";
+      window.dispatchEvent(new CustomEvent("live-rates-updated", { detail: { ...window.LIVE_RATES } }));
       const latestLabel = DATA.length ? formatMonthLabel(DATA[DATA.length - 1].m) : "—";
       setSyncStatus("offline", `Base local até ${latestLabel} (offline)`);
     } finally {

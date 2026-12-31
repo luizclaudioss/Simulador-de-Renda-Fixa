@@ -1,7 +1,21 @@
 (() => {
   const COLORS = ["#38bdf8", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#ef4444", "#14b8a6"];
 
-  const liveInit = window.LIVE_RATES || { cdi: 13.65, ipca12m: 4.63 };
+  const liveInit = window.LIVE_RATES || { cdi: 13.65, ipca12m: 4.63, source: "local" };
+  let liveSource = liveInit.source || "local";
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (ch) => {
+      switch (ch) {
+        case "&": return "&amp;";
+        case "<": return "&lt;";
+        case ">": return "&gt;";
+        case '"': return "&quot;";
+        case "'": return "&#39;";
+        default: return ch;
+      }
+    });
+  }
 
   const eqState = {
     cdi: liveInit.cdi,
@@ -30,16 +44,13 @@
     chart: null,
   };
 
+  const DAYS_PER_MONTH = 30.4375;
+
   function getIrRate(termVal, termUnit) {
-    if (termUnit === "days") {
-      if (termVal <= 180) return 0.225;
-      if (termVal <= 360) return 0.20;
-      if (termVal <= 720) return 0.175;
-      return 0.15;
-    }
-    if (termVal <= 6) return 0.225;
-    if (termVal <= 12) return 0.20;
-    if (termVal < 24) return 0.175;
+    const days = termUnit === "days" ? termVal : termVal * DAYS_PER_MONTH;
+    if (days <= 180) return 0.225;
+    if (days <= 360) return 0.20;
+    if (days <= 720) return 0.175;
     return 0.15;
   }
 
@@ -130,9 +141,6 @@
   }
 
   // DOM refs
-  const cdiEl = document.getElementById("compCdi");
-  const ipcaEl = document.getElementById("compIpca");
-  const monthsEl = document.getElementById("compMonths");
   const amountEl = document.getElementById("compAmount");
   const eqTypeEl = document.getElementById("eqType");
   const eqRateEl = document.getElementById("eqRate");
@@ -201,7 +209,7 @@
       row.className = "offer-row";
       row.style.setProperty("--offer-color", offer.color);
       row.innerHTML = `
-        <input type="text" class="offer-name" value="${offer.name}" aria-label="Nome do investimento" />
+        <input type="text" class="offer-name" aria-label="Nome do investimento" />
         <select class="offer-type" aria-label="Indexador">
           <option value="cdi_pct" ${offer.type === "cdi_pct" ? "selected" : ""}>% do CDI</option>
           <option value="pre" ${offer.type === "pre" ? "selected" : ""}>Pré (% a.a.)</option>
@@ -214,6 +222,7 @@
         </label>
         <button type="button" class="remove-offer-btn" title="Remover">✕</button>
       `;
+      row.querySelector(".offer-name").value = offer.name;
 
       row.querySelector(".offer-name").addEventListener("input", (e) => {
         offer.name = e.target.value || "Opção";
@@ -263,7 +272,7 @@
         const diffText = isWinner ? "" : ` (${formatBRL(diff)})`;
         return `
           <tr>
-            <td>${item.name}${isWinner ? '<span class="winner-badge">Melhor</span>' : ""}</td>
+            <td>${escapeHtml(item.name)}${isWinner ? '<span class="winner-badge">Melhor</span>' : ""}</td>
             <td>${formatTypeLabel(item.type, item.rate)}</td>
             <td>${item.ir === 0 ? "Isento" : formatPct(item.ir * 100, 1)}</td>
             <td>${formatPct(item.annualNetPct)}</td>
@@ -339,9 +348,9 @@
   }
 
   function updateLiveRatesBadge() {
-    if (compLiveRatesEl) {
-      compLiveRatesEl.textContent = `BCB ao vivo: CDI ${formatPct(eqState.cdi)} • IPCA ${formatPct(eqState.ipca)}`;
-    }
+    if (!compLiveRatesEl) return;
+    const prefix = liveSource === "live" ? "BCB ao vivo" : liveSource === "offline" ? "Base local (offline)" : "Taxa ref.";
+    compLiveRatesEl.textContent = `${prefix}: CDI ${formatPct(eqState.cdi)} • IPCA ${formatPct(eqState.ipca)}`;
   }
 
   function renderAllComparator() {
@@ -376,46 +385,6 @@
     if (mobileTabSelect) {
       mobileTabSelect.addEventListener("change", () => switchTab(mobileTabSelect.value));
     }
-
-    if (cdiEl) {
-      cdiEl.addEventListener("input", () => {
-        const v = parseFloat(cdiEl.value);
-        if (!Number.isFinite(v) || v < 0) return;
-        compState.cdi = v;
-        renderAllComparator();
-      });
-    }
-
-    if (ipcaEl) {
-      ipcaEl.addEventListener("input", () => {
-        const v = parseFloat(ipcaEl.value);
-        if (!Number.isFinite(v) || v <= -100) return;
-        compState.ipca = v;
-        renderAllComparator();
-      });
-    }
-
-    if (monthsEl) {
-      monthsEl.addEventListener("input", () => {
-        const v = parseInt(monthsEl.value, 10);
-        if (!Number.isFinite(v) || v < 1) return;
-        compState.months = v;
-        document.querySelectorAll("#compTermPresets .seg-btn").forEach((b) => {
-          b.classList.toggle("active", parseInt(b.dataset.m, 10) === v);
-        });
-        renderAllComparator();
-      });
-    }
-
-    document.querySelectorAll("#compTermPresets .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#compTermPresets .seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        compState.months = parseInt(btn.dataset.m, 10);
-        if (monthsEl) monthsEl.value = compState.months;
-        renderAllComparator();
-      });
-    });
 
     if (amountEl) {
       amountEl.addEventListener("input", () => {
@@ -469,8 +438,8 @@
         if (prevUnit !== eqState.termUnit) {
           eqState.termVal =
             eqState.termUnit === "days"
-              ? Math.round(eqState.termVal * 30)
-              : Math.max(1, Math.round(eqState.termVal / 30));
+              ? Math.round(eqState.termVal * DAYS_PER_MONTH)
+              : Math.max(1, Math.round(eqState.termVal / DAYS_PER_MONTH));
           if (eqTermValEl) eqTermValEl.value = eqState.termVal;
         }
         renderEquivalence();
@@ -492,8 +461,8 @@
         if (prevUnit !== compState.termUnit) {
           compState.termVal =
             compState.termUnit === "days"
-              ? Math.round(compState.termVal * 30)
-              : Math.max(1, Math.round(compState.termVal / 30));
+              ? Math.round(compState.termVal * DAYS_PER_MONTH)
+              : Math.max(1, Math.round(compState.termVal / DAYS_PER_MONTH));
           if (compTermValEl) compTermValEl.value = compState.termVal;
         }
         renderComparisonOutputs();
@@ -541,6 +510,7 @@
 
     window.addEventListener("live-rates-updated", (e) => {
       if (!e.detail) return;
+      if (e.detail.source) liveSource = e.detail.source;
       if (Number.isFinite(e.detail.cdi)) eqState.cdi = e.detail.cdi;
       if (Number.isFinite(e.detail.ipca12m)) eqState.ipca = e.detail.ipca12m;
       if (!userEditedCompCdi && Number.isFinite(e.detail.cdi)) {
@@ -554,9 +524,12 @@
       renderAllComparator();
     });
 
-    // Re-render comparator chart when theme changes
+    // Re-render comparator chart when theme changes (only when visible)
     document.getElementById("themeToggle").addEventListener("click", () => {
-      setTimeout(() => renderComparisonOutputs(), 10);
+      const panel = document.getElementById("tab-comparator");
+      if (panel && panel.classList.contains("active")) {
+        setTimeout(() => renderComparisonOutputs(), 10);
+      }
     });
 
     renderOffersEditor();

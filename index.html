@@ -2,7 +2,7 @@
 <html lang="pt-BR" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CDI vs IPCA+ vs Pré — Série Histórica (desde 2000)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,7 +15,16 @@
   <div class="container">
     <header class="header">
       <div class="header-text">
+        <div class="header-badges">
+          <span class="badge">BCB SGS</span>
+          <span id="syncStatus" class="sync-status offline" aria-live="polite">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span id="syncText">Base local até Out/2026</span>
+          </span>
+          <button id="refreshBtn" class="mini-btn" type="button" title="Atualizar séries diretamente do Banco Central">Atualizar BCB</button>
+        </div>
         <h1>Renda Fixa Brasileira</h1>
+        <p id="headerSubtitle" class="subtitle">Série histórica mensal de <strong>CDI</strong>, <strong>IPCA+</strong> e <strong>Prefixado</strong> (Jan/2000 – Out/2026 • 322 meses)</p>
       </div>
       <div class="header-actions">
         <button id="exportPdfBtn" class="theme-btn" type="button" title="Exportar relatório da aba atual em PDF">
@@ -170,7 +179,7 @@
       <div class="table-header">
         <div>
           <h2>Retorno Ano a Ano (%)</h2>
-          <p class="chart-sub">Rentabilidade anual composta em cada ano-calendário (2000 a 2025 completos; 2026* até Out)</p>
+          <p id="annualTableSub" class="chart-sub">Rentabilidade anual composta em cada ano-calendário (2000 a 2025 completos; 2026* até Out)</p>
         </div>
       </div>
       <div class="table-scroll">
@@ -187,7 +196,7 @@
         <strong>CDI</strong> (série SGS 4391, acumulada no mês) e <strong>IPCA</strong> (série SGS 433, variação mensal).
         As séries indexadas à inflação utilizam capitalização composta mensal:
         <code>(1 + IPCA_mês) × (1 + taxa_real)^(1/12) - 1</code>.
-        O prefixado 15% a.a. utiliza <code>(1 + 0,15)^(1/12) - 1</code> ao mês.
+        As séries prefixadas utilizam <code>(1 + taxa_anual)^(1/12) - 1</code> ao mês.
         Valores brutos, sem incidência de Imposto de Renda ou taxas de custódia.
       </p>
     </footer>
@@ -320,7 +329,8 @@
 
       <footer class="footer">
         <p>
-          <strong>Tabela regressiva de IR usada:</strong> até 6 meses (22,5%), de 7 a 12 meses (20%), de 13 a 23 meses (17,5%) e a partir de 24 meses / &gt; 720 dias (15%).
+          <strong>Tabela regressiva de IR usada:</strong> até 180 dias (22,5%), de 181 a 360 dias (20%), de 361 a 720 dias (17,5%) e acima de 720 dias (15%).
+          Prazos em meses são convertidos pela média de 30,4375 dias/mês (ex.: 12m ≈ 365 dias → 17,5%; 24m ≈ 730 dias → 15%).
           O IR incide sobre o rendimento bruto acumulado no vencimento. Valores isentos (LCI/LCA/CRI/CRA/Debêntures Incentivadas) têm alíquota 0%.
         </p>
       </footer>
@@ -426,8 +436,14 @@
             <label class="eq-field">
               <span>Fundo DI (% CDI / Adm %)</span>
               <div class="sim-dual-input">
-                <input type="number" id="simFundPct" step="1" min="0" value="98" aria-label="Fundo DI % CDI" />
-                <input type="number" id="simFundFee" step="0.1" min="0" value="0.50" aria-label="Taxa adm Fundo DI" />
+                <div class="sim-dual-field">
+                  <input type="number" id="simFundPct" step="1" min="0" value="98" placeholder="98" aria-label="Fundo DI % CDI" />
+                  <small>% CDI</small>
+                </div>
+                <div class="sim-dual-field">
+                  <input type="number" id="simFundFee" step="0.1" min="0" value="0.50" placeholder="0.50" aria-label="Taxa adm Fundo DI (% a.a.)" />
+                  <small>Adm %</small>
+                </div>
               </div>
             </label>
           </div>
@@ -477,7 +493,7 @@
 
       <footer class="footer">
         <p>
-          <strong>Premissas da simulação:</strong> A alíquota de IR regressivo é calculada pela quantidade exata de dias corridos de cada aporte até a data de resgate (22,5% até 180d; 20% até 360d; 17,5% até 720d; 15% acima de 720d). Regra B3 aplicada: 0,20% a.a. para Prefixado/IPCA+; no <strong>Tesouro Selic</strong>, isenção até R$ 10.000,00 (0,20% a.a. apenas sobre o excedente); no <strong>Educa+</strong> e <strong>Renda+</strong>, 0,00% se mantidos até o vencimento. LCI/LCA e Poupança são isentas de IR.
+          <strong>Premissas da simulação:</strong> A alíquota de IR regressivo é calculada pela quantidade exata de dias corridos de cada aporte até a data de resgate (22,5% até 180d; 20% até 360d; 17,5% até 720d; 15% acima de 720d). Regra B3 aplicada de forma contínua: 0,20% a.a. para Prefixado/IPCA+; no <strong>Tesouro Selic</strong>, isenção até R$ 10.000,00 (0,20% a.a. apenas sobre o saldo excedente); no <strong>Educa+</strong> e <strong>Renda+</strong>, 0,00% se mantidos até o vencimento. O <strong>Fundo DI</strong> considera come-cotas semestral de 15% em maio e novembro (com ajuste complementar no resgate). LCI/LCA e Poupança são isentas de IR (Poupança sem TR).
         </p>
       </footer>
     </main>

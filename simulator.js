@@ -13,7 +13,7 @@
     fundPct: 98,
     fundFee: 0.5,
     initial: 10000,
-    monthly: 500,
+    monthly: 0,
     targetNet: 100000,
     goalMonthly: 0,
   };
@@ -114,70 +114,187 @@
     return selic > 0.085 ? Math.pow(1.005, 12) - 1 : 0.7 * selic;
   }
 
-  function simulateInstrument(totalDays, initial, monthly, annualGross, annualFee, isExempt, selicExemption = false) {
+  function countComeCotasEvents(prevDate, curDate) {
+    // Returns list of Date timestamps for end-of-May / end-of-November strictly after prevDate and <= curDate
+    const events = [];
+    const startYear = prevDate.getFullYear();
+    const endYear = curDate.getFullYear();
+    for (let y = startYear; y <= endYear; y++) {
+      for (const m of [4, 10]) { // May (4) and November (10)
+        const lastDay = new Date(y, m + 1, 0);
+        if (lastDay > prevDate && lastDay <= curDate) {
+          events.push(lastDay);
+        }
+      }
+    }
+    return events;
+  }
+
+  function simulateInstrumentAndTimeline(startDate, totalDays, initial, monthly, annualGross, annualFee, isExempt, options = {}) {
+    const { selicExemption = false, comeCotas = false, buildPoints = false } = options;
+    const stepCount = Math.max(1, Math.min(240, Math.round(totalDays / 30.4375)));
+    const depositDays = new Set();
     const monthsCount = Math.floor(totalDays / 30.4375);
-    const tranches = [{ amount: initial, days: totalDays }];
     for (let m = 1; m <= monthsCount; m++) {
-      const remDays = Math.max(1, Math.round(totalDays - m * 30.4375));
-      if (monthly > 0) tranches.push({ amount: monthly, days: remDays });
+      const d = Math.round(m * 30.4375);
+      if (d > 0 && d < totalDays) depositDays.add(d);
     }
 
-    let totalInvested = 0;
-    let totalGross = 0;
-    let totalAfterFeeFull = 0;
-    let totalIrFull = 0;
-    let totalIrNoFee = 0;
-
-    for (const tr of tranches) {
-      totalInvested += tr.amount;
-      const gross = tr.amount * Math.pow(1 + annualGross, tr.days / 365);
-      const netRateBeforeIr = Math.max(-0.99, (1 + annualGross) / (1 + annualFee) - 1);
-      const afterFee = tr.amount * Math.pow(1 + netRateBeforeIr, tr.days / 365);
-      const irRate = isExempt ? 0 : getIrByDays(tr.days);
-
-      const irFull = Math.max(0, afterFee - tr.amount) * irRate;
-      const irNoFee = Math.max(0, gross - tr.amount) * irRate;
-
-      totalGross += gross;
-      totalAfterFeeFull += afterFee;
-      totalIrFull += irFull;
-      totalIrNoFee += irNoFee;
+    // Build sorted boundary days: chart steps, monthly deposits, and come-cotas dates
+    const boundarySet = new Set([0, totalDays]);
+    for (const d of depositDays) boundarySet.add(d);
+    if (buildPoints) {
+      for (let s = 1; s < stepCount; s++) {
+        boundarySet.add(Math.round((s / stepCount) * totalDays));
+      }
     }
 
-    let totalNet = totalAfterFeeFull - totalIrFull;
-    if (selicExemption && annualFee > 0) {
-      // B3 rule: Tesouro Selic has 0% custody up to R$ 10,000; 0.20% p.a. only on excess
-      const excessRatio = totalGross > 10000 ? (totalGross - 10000) / totalGross : 0;
-      const netNoFee = totalGross - totalIrNoFee;
-      const netWithFullFee = totalAfterFeeFull - totalIrFull;
-      totalNet = netNoFee - (netNoFee - netWithFullFee) * excessRatio;
+    const comeCotasDaySet = new Set();
+    if (comeCotas && !isExempt) {
+      const endDate = new Date(startDate.getTime() + totalDays * 86400000);
+      for (const ccDate of countComeCotasEvents(startDate, endDate)) {
+        const ccDay = Math.round((ccDate - startDate) / 86400000);
+        if (ccDay > 0 && ccDay <= totalDays) {
+          boundarySet.add(ccDay);
+          comeCotasDaySet.add(ccDay);
+        }
+      }
     }
 
-    const totalCost = Math.max(0, totalGross - totalNet);
-    const netReturnPct = totalInvested > 0 ? ((totalNet - totalInvested) / totalInvested) * 100 : 0;
+    const sampleDays = buildPoints
+      ? Array.from({ length: stepCount + 1 }, (_, s) => (s === stepCount ? totalDays : Math.round((s / stepCount) * totalDays)))
+      : [];
+    const sampleDaySet = new Set(sampleDays);
+
+    const boundaries = Array.from(boundarySet).sort((a, b) => a - b);
+    const tranches = [];
+    if (initial > 0) {
+      tranches.push({ startDay: 0, invested: initial, bal: initial, grossBal: initial, costBasis: initial, gainTaxed15: 0 });
+    }
+
+    let totalInvested = initial;
+    let totalComeCotasTax = 0;
+    const points = [];
+
+    function snapshotTotals(day) {
+      let totalGross = 0;
+      let totalNet = 0;
+      for (const tr of tranches) {
+        totalGross += tr.grossBal;
+        const heldDays = Math.max(1, day - tr.startDay);
+        const irRate = isExempt ? 0 : getIrByDays(heldDays);
+        const gain = Math.max(0, tr.bal - tr.costBasis);
+        let irDue = gain * irRate;
+        if (comeCotas && !isExempt && tr.gainTaxed15 > 0 && irRate > 0.15) {
+          irDue += tr.gainTaxed15 * (irRate - 0.15);
+        }
+        totalNet += tr.bal - irDue;
+      }
+      return { totalGross, totalNet };
+    }
+
+    if (buildPoints && sampleDaySet.has(0)) {
+      points.push({ day: 0, invested: totalInvested, net: totalInvested });
+    }
+
+    for (let i = 1; i < boundaries.length; i++) {
+      const prevDay = boundaries[i - 1];
+      const day = boundaries[i];
+      const dt = day - prevDay;
+
+      if (dt > 0 && tranches.length > 0) {
+        const grossGrowth = Math.pow(1 + annualGross, dt / 365);
+        let totalBal = 0;
+        for (const tr of tranches) {
+          tr.grossBal *= grossGrowth;
+          tr.bal *= grossGrowth;
+          totalBal += tr.bal;
+        }
+
+        if (annualFee > 0 && totalBal > 0) {
+          const feeFactor = 1 - Math.pow(1 + annualFee, -dt / 365);
+          if (selicExemption) {
+            // B3 rule: Tesouro Selic custody only charges on the portion of balance above R$ 10,000
+            const taxableBal = Math.max(0, totalBal - 10000);
+            const totalFee = taxableBal * feeFactor;
+            if (totalFee > 0) {
+              const ratio = totalFee / totalBal;
+              for (const tr of tranches) {
+                tr.bal *= 1 - ratio;
+              }
+            }
+          } else {
+            for (const tr of tranches) {
+              tr.bal *= 1 - feeFactor;
+            }
+          }
+        }
+      }
+
+      if (comeCotasDaySet.has(day)) {
+        for (const tr of tranches) {
+          const gain = Math.max(0, tr.bal - tr.costBasis);
+          if (gain > 0) {
+            const ccTax = gain * 0.15;
+            tr.bal -= ccTax;
+            tr.costBasis = tr.bal;
+            tr.gainTaxed15 += gain;
+            totalComeCotasTax += ccTax;
+          }
+        }
+      }
+
+      if (depositDays.has(day) && monthly > 0) {
+        tranches.push({ startDay: day, invested: monthly, bal: monthly, grossBal: monthly, costBasis: monthly, gainTaxed15: 0 });
+        totalInvested += monthly;
+      }
+
+      if (buildPoints && sampleDaySet.has(day)) {
+        const snap = snapshotTotals(day);
+        points.push({ day, invested: totalInvested, net: snap.totalNet });
+      }
+    }
+
+    const finalSnap = snapshotTotals(totalDays);
+    const totalCost = Math.max(0, finalSnap.totalGross - finalSnap.totalNet);
+    const netReturnPct = totalInvested > 0 ? ((finalSnap.totalNet - totalInvested) / totalInvested) * 100 : 0;
 
     return {
       totalInvested,
-      totalGross,
+      totalGross: finalSnap.totalGross,
       totalCost,
-      totalNet,
+      totalComeCotasTax,
+      totalNet: finalSnap.totalNet,
       netReturnPct,
+      points,
     };
   }
 
-  function buildTimeline(totalDays, initial, monthly, annualGross, annualFee, isExempt, selicExemption = false) {
-    const steps = Math.max(1, Math.min(240, Math.round(totalDays / 30.4375)));
-    const points = [];
-    for (let s = 0; s <= steps; s++) {
-      const elapsedDays = s === steps ? totalDays : Math.round((s / steps) * totalDays);
-      if (elapsedDays === 0) {
-        points.push({ day: 0, invested: initial, net: initial });
-        continue;
-      }
-      const res = simulateInstrument(elapsedDays, initial, monthly, annualGross, annualFee, isExempt, selicExemption);
-      points.push({ day: elapsedDays, invested: res.totalInvested, net: res.totalNet });
+  function solveInitialForGoal(startDate, totalDays, targetNet, monthly, bondGross, bondFee, isSelic) {
+    const opts = { selicExemption: isSelic, comeCotas: false, buildPoints: false };
+    const fromMonthly = simulateInstrumentAndTimeline(startDate, totalDays, 0, monthly, bondGross, bondFee, false, opts).totalNet;
+    if (fromMonthly >= targetNet) return 0;
+
+    const unitNoFee = simulateInstrumentAndTimeline(startDate, totalDays, 1, 0, bondGross, 0, false, { selicExemption: false }).totalNet;
+    if (!isSelic || bondFee <= 0) {
+      const unitWithFee = simulateInstrumentAndTimeline(startDate, totalDays, 1, 0, bondGross, bondFee, false, { selicExemption: false }).totalNet;
+      return Math.max(0, (targetNet - fromMonthly) / unitWithFee);
     }
-    return points;
+
+    // Binary search for Tesouro Selic due to non-linear R$ 10,000 B3 exemption threshold
+    let lo = 0;
+    let hi = Math.max(targetNet, (targetNet - fromMonthly) / Math.max(0.01, unitNoFee)) * 1.25;
+    while (simulateInstrumentAndTimeline(startDate, totalDays, hi, monthly, bondGross, bondFee, false, opts).totalNet < targetNet) {
+      hi *= 1.5;
+      if (hi > 1e12) break;
+    }
+    for (let iter = 0; iter < 42; iter++) {
+      const mid = (lo + hi) / 2;
+      const net = simulateInstrumentAndTimeline(startDate, totalDays, mid, monthly, bondGross, bondFee, false, opts).totalNet;
+      if (net < targetNet) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
   }
 
   function renderSimulator() {
@@ -193,9 +310,7 @@
 
     if (simState.mode === "goal") {
       effMonthly = simState.goalMonthly;
-      const fromMonthly = simulateInstrument(totalDays, 0, effMonthly, bondGross, bondFee, false, isSelic).totalNet;
-      const unitInitial = simulateInstrument(totalDays, 1, 0, bondGross, bondFee, false, isSelic).totalNet;
-      effInitial = Math.max(0, (simState.targetNet - fromMonthly) / unitInitial);
+      effInitial = solveInitialForGoal(startDate, totalDays, simState.targetNet, effMonthly, bondGross, bondFee, isSelic);
     }
 
     const instruments = [
@@ -206,6 +321,7 @@
         fee: bondFee,
         exempt: false,
         selicExemption: isSelic,
+        comeCotas: false,
         isMain: true,
       },
       {
@@ -214,6 +330,7 @@
         gross: cdi * (simState.cdbPct / 100),
         fee: 0,
         exempt: false,
+        comeCotas: false,
       },
       {
         name: `LCI/LCA (${simState.lciPct}% CDI)`,
@@ -221,6 +338,7 @@
         gross: cdi * (simState.lciPct / 100),
         fee: 0,
         exempt: true,
+        comeCotas: false,
       },
       {
         name: `Fundo DI (${simState.fundPct}% CDI)`,
@@ -228,6 +346,7 @@
         gross: cdi * (simState.fundPct / 100),
         fee: simState.fundFee / 100,
         exempt: false,
+        comeCotas: true,
       },
       {
         name: "Poupança",
@@ -235,12 +354,26 @@
         gross: getPoupancaAnnual(),
         fee: 0,
         exempt: true,
+        comeCotas: false,
       },
     ];
 
     const results = instruments.map((inst) => ({
       ...inst,
-      ...simulateInstrument(totalDays, effInitial, effMonthly, inst.gross, inst.fee, inst.exempt, Boolean(inst.selicExemption)),
+      ...simulateInstrumentAndTimeline(
+        startDate,
+        totalDays,
+        effInitial,
+        effMonthly,
+        inst.gross,
+        inst.fee,
+        inst.exempt,
+        {
+          selicExemption: Boolean(inst.selicExemption),
+          comeCotas: Boolean(inst.comeCotas),
+          buildPoints: true,
+        }
+      ),
     }));
 
     const mainRes = results[0];
@@ -275,7 +408,7 @@
               title: "IR + Taxa B3 Estimados",
               color: "#d97706",
               main: formatBRL(mainRes.totalCost),
-              sub: `Alíquota base: ${formatPct(irMain * 100, 1)} (${totalDays} dias)`,
+              sub: `Aporte inicial: ${formatPct(irMain * 100, 1)} (${totalDays}d)${effMonthly > 0 ? " • mensais regressivos" : ""}`,
             },
           ]
         : [
@@ -302,7 +435,7 @@
               title: "IR + Taxa B3 Estimados",
               color: "#d97706",
               main: formatBRL(mainRes.totalCost),
-              sub: `IR ${formatPct(irMain * 100, 1)} sobre lucro (${totalDays}d)`,
+              sub: `IR ${formatPct(irMain * 100, 1)} aporte inicial (${totalDays}d)${effMonthly > 0 ? " • mensais regressivos" : ""}`,
             },
           ];
 
@@ -325,10 +458,7 @@
     chartSubEl.textContent = `${formatDateBR(startDate)} até ${formatDateBR(endDate)} (${totalDays} dias corridos • ${yearsStr} anos)`;
     tableSubEl.textContent = `Comparação líquida na data de resgate ${formatDateBR(endDate)} (${totalDays} dias)`;
 
-    const timelines = instruments.map((inst) => ({
-      ...inst,
-      points: buildTimeline(totalDays, effInitial, effMonthly, inst.gross, inst.fee, inst.exempt, Boolean(inst.selicExemption)),
-    }));
+    const timelines = results;
 
     const labels = timelines[0].points.map((p) => {
       const d = new Date(startDate.getTime() + p.day * 86400000);
@@ -412,7 +542,6 @@
 
     // Table sorted by net value
     const sorted = [...results].sort((a, b) => b.totalNet - a.totalNet);
-    const bestNet = sorted[0]?.totalNet ?? 0;
     const tbody = document.querySelector("#simTable tbody");
     tbody.innerHTML = sorted
       .map((r, i) => {
@@ -444,6 +573,10 @@
   function initSimulator() {
     const today = new Date();
     startDateEl.value = toInputDate(today);
+    initialEl.value = simState.initial;
+    monthlyEl.value = simState.monthly;
+    targetNetEl.value = simState.targetNet;
+    goalMonthlyEl.value = simState.goalMonthly;
     expIpcaEl.value = simState.expIpca.toFixed(2);
     expSelicEl.value = simState.expSelic.toFixed(2);
 
@@ -518,18 +651,29 @@
     endDateEl.addEventListener("change", renderSimulator);
 
     resetBtn.addEventListener("click", () => {
-      Object.assign(simState, DEFAULTS);
+      const latestRates = window.LIVE_RATES || { cdi: DEFAULTS.expSelic, ipca12m: DEFAULTS.expIpca };
+      Object.assign(simState, DEFAULTS, {
+        expIpca: Number.isFinite(latestRates.ipca12m) ? latestRates.ipca12m : DEFAULTS.expIpca,
+        expSelic: Number.isFinite(latestRates.cdi) ? latestRates.cdi : DEFAULTS.expSelic,
+      });
+      userEditedExpIpca = false;
+      userEditedExpSelic = false;
+      document.querySelectorAll("#simModeSelector .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mode === simState.mode);
+      });
+      investInputsEl.classList.toggle("hidden", simState.mode !== "invest");
+      goalInputsEl.classList.toggle("hidden", simState.mode !== "goal");
       startDateEl.value = toInputDate(new Date());
       endDateEl.value = "2031-03-01";
       bondTypeEl.value = simState.bondType;
-      bondRateEl.value = simState.bondRate;
-      custodyEl.value = simState.custody;
-      expIpcaEl.value = simState.expIpca;
-      expSelicEl.value = simState.expSelic;
+      bondRateEl.value = simState.bondRate.toFixed(2);
+      custodyEl.value = simState.custody.toFixed(2);
+      expIpcaEl.value = simState.expIpca.toFixed(2);
+      expSelicEl.value = simState.expSelic.toFixed(2);
       cdbPctEl.value = simState.cdbPct;
       lciPctEl.value = simState.lciPct;
       fundPctEl.value = simState.fundPct;
-      fundFeeEl.value = simState.fundFee;
+      fundFeeEl.value = simState.fundFee.toFixed(2);
       initialEl.value = simState.initial;
       monthlyEl.value = simState.monthly;
       targetNetEl.value = simState.targetNet;
@@ -538,17 +682,15 @@
       renderSimulator();
     });
 
-    document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (btn.dataset.tab === "simulator") renderSimulator();
-      });
-    });
     window.addEventListener("tabchanged", (e) => {
       if (e.detail === "simulator") renderSimulator();
     });
 
     document.getElementById("themeToggle").addEventListener("click", () => {
-      setTimeout(() => renderSimulator(), 10);
+      const panel = document.getElementById("tab-simulator");
+      if (panel && panel.classList.contains("active")) {
+        setTimeout(() => renderSimulator(), 10);
+      }
     });
 
     const downloadSimPngBtn = document.getElementById("downloadSimPngBtn");

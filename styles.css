@@ -725,7 +725,6 @@ h1 {
 
 .rate-field input:focus,
 .amount-field input:focus,
-.date-range select:focus,
 .eq-field select:focus,
 .eq-field input:focus,
 .offer-row input:focus,
@@ -1222,24 +1221,30 @@ td.best-cell {
   gap: 6px;
 }
 
+.sim-dual-field {
+  position: relative;
+}
+
+.sim-dual-field input {
+  padding-right: 42px !important;
+}
+
+.sim-dual-field small {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  pointer-events: none;
+  letter-spacing: 0.02em;
+}
+
 @media (max-width: 960px) {
   .sim-params-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .main-tabs,
-  #metricSelector {
-    display: none;
-  }
-  .mobile-tab-bar,
-  .mobile-metric-select {
-    display: block;
-  }
-  input,
-  select {
-    font-size: 16px !important;
   }
 }
 
@@ -1247,6 +1252,10 @@ td.best-cell {
   .container {
     padding: 20px 14px 40px;
     gap: 16px;
+  }
+  .header {
+    flex-wrap: wrap;
+    align-items: flex-start;
   }
   h1 {
     font-size: 1.2rem;
@@ -1286,13 +1295,7 @@ td.best-cell {
     margin: 10mm;
   }
 
-  html,
-body {
-  touch-action: manipulation;
-  -webkit-text-size-adjust: 100%;
-}
-
-body {
+  body {
     background: #ffffff !important;
     color: #0a2540 !important;
   }
@@ -1300,6 +1303,8 @@ body {
   .stripe-top-accent,
   .header-actions,
   .main-tabs,
+  .mobile-tab-bar,
+  .mobile-metric-select,
   .controls-card,
   .chart-actions,
   .mini-btn,
