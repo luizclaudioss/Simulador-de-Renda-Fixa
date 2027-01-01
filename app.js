@@ -173,6 +173,30 @@
   const themeToggle = document.getElementById("themeToggle");
   const themeIcon = document.getElementById("themeIcon");
   const themeLabel = document.getElementById("themeLabel");
+  const THEME_STORAGE_KEY = "cdi_ipca_theme_v1";
+  const MOON_ICON_PATH =
+    '<path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>';
+  const SUN_ICON_PATH =
+    '<circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>';
+
+  function loadTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+    } catch (_) {}
+    return "light";
+  }
+
+  function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    if (themeLabel) {
+      themeLabel.textContent = next === "dark" ? "Modo Claro" : "Modo Escuro";
+    }
+    if (themeIcon) {
+      themeIcon.innerHTML = next === "dark" ? SUN_ICON_PATH : MOON_ICON_PATH;
+    }
+  }
 
   const ratesInputsEl = document.getElementById("ratesInputs");
   const addIpcaBtn = document.getElementById("addIpcaBtn");
@@ -308,15 +332,31 @@
   }
 
   function initSelectors() {
+    applyTheme(loadTheme());
     populateDateSelectors(true);
 
     dateTriggerEl.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (!datePopoverEl.classList.contains("open")) {
+      if (datePopoverEl.classList.contains("open")) {
+        closeDatePopover();
+      } else {
         syncPopoverYearsToSelection();
         renderDatePopover();
         datePopoverEl.classList.add("open");
         dateTriggerEl.setAttribute("aria-expanded", "true");
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (datePopoverEl.classList.contains("open") && datePickerEl && !datePickerEl.contains(e.target)) {
+        closeDatePopover();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && datePopoverEl.classList.contains("open")) {
+        closeDatePopover();
+        dateTriggerEl.focus();
       }
     });
 
@@ -378,12 +418,24 @@
       const root = document.documentElement;
       const isDark = root.getAttribute("data-theme") === "dark";
       const next = isDark ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-      themeLabel.textContent = next === "dark" ? "Modo Claro" : "Modo Escuro";
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch (_) {}
+      applyTheme(next);
       renderChart();
     });
 
-    exportPdfBtn.addEventListener("click", () => window.print());
+    window.addEventListener("beforeprint", () => {
+      if (typeof window.updatePrintSummary === "function") window.updatePrintSummary();
+    });
+    window.addEventListener("premises-changed", () => {
+      if (typeof window.updatePrintSummary === "function") window.updatePrintSummary();
+    });
+
+    exportPdfBtn.addEventListener("click", () => {
+      if (typeof window.updatePrintSummary === "function") window.updatePrintSummary();
+      window.print();
+    });
     downloadMainPngBtn.addEventListener("click", () => {
       const legendItems = state.chart ? getMainChartLegendItems(state.chart.data.datasets) : [];
       window.exportChartAsPng(
@@ -413,10 +465,34 @@
     const srcLogicalW = src.width / dpr;
     const maxRowW = srcLogicalW;
 
+    function wrapLines(ctx, text, maxW) {
+      const str = String(text || "").trim();
+      if (!str) return [];
+      const words = str.split(/\s+/);
+      const lines = [];
+      let current = "";
+      for (const word of words) {
+        const test = current ? `${current} ${word}` : word;
+        if (current && ctx.measureText(test).width > maxW) {
+          lines.push(current);
+          current = word;
+        } else {
+          current = test;
+        }
+      }
+      if (current) lines.push(current);
+      return lines;
+    }
+
     const measureCanvas = document.createElement("canvas");
     const mCtx = measureCanvas.getContext("2d");
-    mCtx.font = "600 11.5px Inter, -apple-system, sans-serif";
 
+    mCtx.font = "600 17px Inter, -apple-system, sans-serif";
+    const titleLines = wrapLines(mCtx, title, maxRowW);
+    mCtx.font = "400 13px Inter, -apple-system, sans-serif";
+    const subLines = wrapLines(mCtx, subtitle, maxRowW);
+
+    mCtx.font = "600 11.5px Inter, -apple-system, sans-serif";
     const wrappedChips = [];
     let rowX = 0;
     let rowIdx = 0;
@@ -435,9 +511,17 @@
       rowX += w + chipGapX;
     }
 
+    const titleStartY = 26;
+    const titleLineH = 22;
+    const subStartY = titleStartY + Math.max(1, titleLines.length) * titleLineH - 2;
+    const subLineH = 17;
+    const baseY = subLines.length
+      ? subStartY + (subLines.length - 1) * subLineH + 12
+      : titleStartY + Math.max(1, titleLines.length) * titleLineH;
+
     const legendRows = legendItems.length ? rowIdx + 1 : 0;
-    const legendBlockH = legendRows ? legendRows * chipH + (legendRows - 1) * chipGapY + 12 : 0;
-    const headerH = Math.round((64 + legendBlockH) * dpr);
+    const legendBlockH = legendRows ? legendRows * chipH + (legendRows - 1) * chipGapY + 14 : 8;
+    const headerH = Math.round((baseY + legendBlockH) * dpr);
     const out = document.createElement("canvas");
     out.width = src.width + padX * 2;
     out.height = src.height + headerH + padBottom;
@@ -450,13 +534,16 @@
     ctx.scale(dpr, dpr);
     ctx.fillStyle = titleColor;
     ctx.font = "600 17px Inter, -apple-system, sans-serif";
-    ctx.fillText(title, logicalPadX, 28);
+    titleLines.forEach((line, idx) => {
+      ctx.fillText(line, logicalPadX, titleStartY + idx * titleLineH);
+    });
     ctx.fillStyle = subColor;
     ctx.font = "400 13px Inter, -apple-system, sans-serif";
-    ctx.fillText(subtitle, logicalPadX, 48);
+    subLines.forEach((line, idx) => {
+      ctx.fillText(line, logicalPadX, subStartY + idx * subLineH);
+    });
 
     if (wrappedChips.length) {
-      const baseY = 60;
       ctx.font = "600 11.5px Inter, -apple-system, sans-serif";
       for (const chip of wrappedChips) {
         const cx = logicalPadX + chip.x;
@@ -498,13 +585,21 @@
         <span>${cr.kind === "pre" ? "Pré" : "IPCA +"}</span>
         <input type="number" step="0.01" min="-50" max="200" value="${Number(cr.rate).toFixed(2)}" aria-label="${cr.kind === "pre" ? "Taxa Pré" : "Taxa IPCA+"}" />
         <span class="unit">%</span>
-        <button type="button" class="rate-remove-btn" title="Remover taxa" aria-label="Remover taxa">×</button>
+        <button type="button" class="rate-remove-btn" title="Remover taxa" aria-label="Remover taxa">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
       `;
 
       const input = wrapper.querySelector("input");
       input.addEventListener("input", () => {
         const parsed = parseFloat(input.value);
-        if (!Number.isFinite(parsed) || parsed <= -100) return;
+        if (!Number.isFinite(parsed) || parsed <= -100) {
+          input.setAttribute("aria-invalid", "true");
+          return;
+        }
+        input.removeAttribute("aria-invalid");
         cr.rate = parsed;
         saveCustomRates();
         rebuildFullIndex();
@@ -514,6 +609,7 @@
       });
 
       input.addEventListener("blur", () => {
+        input.removeAttribute("aria-invalid");
         input.value = Number(cr.rate).toFixed(2);
       });
 
@@ -560,6 +656,7 @@
     addPreBtn.addEventListener("click", () => addCustomRate("pre"));
 
     resetRatesBtn.addEventListener("click", () => {
+      initialAmountEl.removeAttribute("aria-invalid");
       customRates = DEFAULT_CUSTOM_RATES.map((r) => ({ ...r }));
       saveCustomRates();
       rebuildFullIndex();
@@ -572,12 +669,20 @@
     initialAmountEl.value = state.initialAmount;
     initialAmountEl.addEventListener("input", () => {
       const parsed = parseFloat(initialAmountEl.value);
-      if (!Number.isFinite(parsed) || parsed <= 0) return;
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        initialAmountEl.setAttribute("aria-invalid", "true");
+        return;
+      }
+      initialAmountEl.removeAttribute("aria-invalid");
       state.initialAmount = parsed;
       try {
         localStorage.setItem(AMOUNT_STORAGE_KEY, String(parsed));
       } catch (_) {}
       render();
+    });
+    initialAmountEl.addEventListener("blur", () => {
+      initialAmountEl.removeAttribute("aria-invalid");
+      initialAmountEl.value = state.initialAmount;
     });
   }
 
@@ -649,42 +754,62 @@
 
   function renderKPIs() {
     const { monthsCount, results } = computeSliceMetrics();
-    const mainActive = results.filter((r) => r.visible && !r.isBenchmark);
+    const visibleResults = results.filter((r) => r.visible);
+    const mainActive = visibleResults.filter((r) => !r.isBenchmark);
     const bestFactor = mainActive.length
       ? Math.max(...mainActive.map((r) => r.factor))
       : null;
 
     kpiGridEl.innerHTML = "";
-    results
-      .filter((r) => r.visible)
-      .forEach((r) => {
-        const isLeader = !r.isBenchmark && bestFactor !== null && Math.abs(r.factor - bestFactor) < 1e-9;
-        let mainValue = "";
-        if (state.metric === "brl") {
-          mainValue = formatBRL(r.finalAmount);
-        } else if (state.metric === "real") {
-          mainValue = `${r.realPct >= 0 ? "+" : ""}${formatPct(r.realPct)}`;
-        } else {
-          mainValue = `${r.cumPct >= 0 ? "+" : ""}${formatPct(r.cumPct)}`;
-        }
+    if (!visibleResults.length) {
+      kpiGridEl.innerHTML =
+        '<div class="empty-state">Nenhuma série selecionada. Ative ao menos uma série acima para visualizar os indicadores e o gráfico.</div>';
+      if (mainChartLegendEl) mainChartLegendEl.innerHTML = "";
+      return;
+    }
 
-        const card = document.createElement("div");
-        card.className = "kpi-card";
-        card.style.setProperty("--kpi-color", r.color);
-        card.innerHTML = `
-          <div class="kpi-top">
-            <span class="kpi-name">${r.label}</span>
-            ${isLeader ? '<span class="kpi-leader">Líder</span>' : ""}
-          </div>
-          <div class="kpi-main">${mainValue}</div>
-          <div class="kpi-sub">
+    visibleResults.forEach((r) => {
+      const isLeader = !r.isBenchmark && bestFactor !== null && Math.abs(r.factor - bestFactor) < 1e-9;
+      let mainValue = "";
+      if (state.metric === "brl") {
+        mainValue = formatBRL(r.finalAmount);
+      } else if (state.metric === "real") {
+        mainValue = `${r.realPct >= 0 ? "+" : ""}${formatPct(r.realPct)}`;
+      } else if (state.metric === "rolling12") {
+        const rollingVal =
+          state.endIdx >= 11
+            ? (fullIndex[r.id][state.endIdx + 1] / fullIndex[r.id][state.endIdx + 1 - 12] - 1) * 100
+            : r.cumPct;
+        mainValue = `${rollingVal >= 0 ? "+" : ""}${formatPct(rollingVal)}`;
+      } else {
+        mainValue = `${r.cumPct >= 0 ? "+" : ""}${formatPct(r.cumPct)}`;
+      }
+
+      const subLines =
+        r.id === "ipca"
+          ? `
+            <span>CAGR: <strong>${formatPct(r.cagr)} a.a.</strong> (${monthsCount}m)</span>
+            <span>Equivalente corrigido: <strong>${formatBRL(r.finalAmount)}</strong></span>
+          `
+          : `
             <span>CAGR: <strong>${formatPct(r.cagr)} a.a.</strong> (${monthsCount}m)</span>
             <span>Real (IPCA): <strong>${r.realCagr >= 0 ? "+" : ""}${formatPct(r.realCagr)} a.a.</strong></span>
             <span>${formatBRL(state.initialAmount)} → <strong>${formatBRL(r.finalAmount)}</strong></span>
-          </div>
-        `;
-        kpiGridEl.appendChild(card);
-      });
+          `;
+
+      const card = document.createElement("div");
+      card.className = "kpi-card";
+      card.style.setProperty("--kpi-color", r.color);
+      card.innerHTML = `
+        <div class="kpi-top">
+          <span class="kpi-name">${r.label}</span>
+          ${isLeader ? '<span class="kpi-leader">Líder</span>' : ""}
+        </div>
+        <div class="kpi-main">${mainValue}</div>
+        <div class="kpi-sub">${subLines}</div>
+      `;
+      kpiGridEl.appendChild(card);
+    });
   }
 
   function buildChartData() {
@@ -787,6 +912,10 @@
     const styles = getComputedStyle(document.documentElement);
     const textColor = styles.getPropertyValue("--text-muted").trim();
     const gridColor = styles.getPropertyValue("--grid").trim();
+    const tooltipBg = styles.getPropertyValue("--tooltip-bg").trim() || "#0a2540";
+    const tooltipBorder = styles.getPropertyValue("--tooltip-border").trim() || "#1e3a5f";
+    const tooltipTitle = styles.getPropertyValue("--tooltip-title").trim() || "#ffffff";
+    const tooltipBody = styles.getPropertyValue("--tooltip-body").trim() || "#e2e8f0";
 
     const titles = {
       pct: "Rentabilidade Acumulada (%)",
@@ -822,10 +951,10 @@
             display: false,
           },
           tooltip: {
-            backgroundColor: "#0a2540",
-            titleColor: "#ffffff",
-            bodyColor: "#e2e8f0",
-            borderColor: "#1e3a5f",
+            backgroundColor: tooltipBg,
+            titleColor: tooltipTitle,
+            bodyColor: tooltipBody,
+            borderColor: tooltipBorder,
             borderWidth: 1,
             padding: 12,
             cornerRadius: 8,
@@ -1090,10 +1219,93 @@
       `A inflação (IPCA) no período foi de ${formatPct((ipcaGrowth - 1) * 100)}.`;
   }
 
+  window.updatePrintSummary = function updatePrintSummary() {
+    const el = document.getElementById("printSummary");
+    if (!el) return;
+    const P = Core.getPremises();
+    const srcText =
+      P.cdiOverridden || P.ipcaOverridden
+        ? "Premissa ajustada"
+        : P.source === "live"
+        ? "BCB ao vivo"
+        : P.source === "offline"
+        ? "Base local (offline)"
+        : "Taxa ref.";
+
+    const activeTabBtn = document.querySelector(".tab-btn.active");
+    const activeTab = activeTabBtn ? activeTabBtn.dataset.tab : "history";
+    const tabTitle = activeTabBtn ? activeTabBtn.textContent.trim() : "Histórico";
+
+    let details = "";
+    if (activeTab === "history") {
+      const metricBtn = document.querySelector("#metricSelector .seg-btn.active");
+      const metricLabel = metricBtn ? metricBtn.textContent.trim() : "";
+      const periodLabel = dateTriggerTextEl ? dateTriggerTextEl.textContent.trim() : "";
+      const visibleLabels = getSeriesConfig()
+        .filter((s) => s.visible)
+        .map((s) => s.label);
+      details = `Visualização: ${metricLabel} • Período: ${periodLabel} • Valor inicial: ${formatBRL(state.initialAmount)} • Séries: ${visibleLabels.join(", ") || "Nenhuma"}`;
+    } else if (activeTab === "comparator") {
+      const modeBtn = document.querySelector("#compModeSelector .seg-btn.active");
+      const compMode = modeBtn ? modeBtn.dataset.compmode : "eq";
+      if (compMode === "eq") {
+        const eqTypeEl = document.getElementById("eqType");
+        const eqTypeLabel = eqTypeEl?.selectedOptions[0]?.textContent || "";
+        const eqRateVal = document.getElementById("eqRate")?.value || "";
+        const eqTaxLabel = document.getElementById("eqTax")?.selectedOptions[0]?.textContent || "";
+        const eqTermVal = document.getElementById("eqTermVal")?.value || "";
+        const eqTermUnit = document.getElementById("eqTermUnit")?.selectedOptions[0]?.textContent || "";
+        const eqAmountVal = parseFloat(document.getElementById("eqAmount")?.value || "10000");
+        details = `Modo: Converter taxa • ${eqTypeLabel} (${eqRateVal}%) • ${eqTaxLabel} • Prazo: ${eqTermVal} ${eqTermUnit} • Base: ${formatBRL(Number.isFinite(eqAmountVal) ? eqAmountVal : 10000)}`;
+      } else {
+        const compTermVal = document.getElementById("compTermVal")?.value || "";
+        const compTermUnit = document.getElementById("compTermUnit")?.selectedOptions[0]?.textContent || "";
+        const compAmountVal = parseFloat(document.getElementById("compAmount")?.value || "10000");
+        const offerNames = Array.from(document.querySelectorAll("#offersList .offer-name"))
+          .map((inp) => inp.value.trim())
+          .filter(Boolean);
+        details = `Modo: Comparar ofertas • Prazo: ${compTermVal} ${compTermUnit} • Valor: ${formatBRL(Number.isFinite(compAmountVal) ? compAmountVal : 10000)} • Ofertas: ${offerNames.join(", ") || "—"}`;
+      }
+    } else if (activeTab === "simulator") {
+      const modeBtn = document.querySelector("#simModeSelector .seg-btn.active");
+      const simMode = modeBtn ? modeBtn.dataset.mode : "invest";
+      const sDate = document.getElementById("simStartDate")?.value || "";
+      const eDate = document.getElementById("simEndDate")?.value || "";
+      const bondLabel = document.getElementById("simBondType")?.selectedOptions[0]?.textContent || "";
+      const bondRate = document.getElementById("simBondRate")?.value || "";
+      const custody = document.getElementById("simCustody")?.value || "";
+      if (simMode === "goal") {
+        const target = parseFloat(document.getElementById("simTargetNet")?.value || "0");
+        const mGoal = parseFloat(document.getElementById("simGoalMonthly")?.value || "0");
+        details = `Objetivo: Meta líquida (${formatBRL(Number.isFinite(target) ? target : 0)}, aporte mensal ${formatBRL(Number.isFinite(mGoal) ? mGoal : 0)}) • ${sDate} a ${eDate} • ${bondLabel} (${bondRate}%, B3 ${custody}%)`;
+      } else {
+        const init = parseFloat(document.getElementById("simInitial")?.value || "0");
+        const monthly = parseFloat(document.getElementById("simMonthly")?.value || "0");
+        details = `Objetivo: Investimento (${formatBRL(Number.isFinite(init) ? init : 0)} + ${formatBRL(Number.isFinite(monthly) ? monthly : 0)}/mês) • ${sDate} a ${eDate} • ${bondLabel} (${bondRate}%, B3 ${custody}%)`;
+      }
+    } else if (activeTab === "runway") {
+      const viewBtn = document.querySelector("#rwViewSelector .seg-btn.active");
+      const viewLabel = viewBtn ? viewBtn.textContent.trim() : "";
+      const port = parseFloat(document.getElementById("rwPortfolio")?.value || "0");
+      const res = parseFloat(document.getElementById("rwReserve")?.value || "0");
+      const exp = parseFloat(document.getElementById("rwExpense")?.value || "0");
+      const sal = parseFloat(document.getElementById("rwSalary")?.value || "0");
+      const nom = document.getElementById("rwNominal")?.value || "";
+      const startY = document.getElementById("rwStartYear")?.value || "";
+      const maxY = document.getElementById("rwMaxYears")?.value || "";
+      details = `Gráfico: ${viewLabel} • Carteira: ${formatBRL(Number.isFinite(port) ? port : 0, 0)} • Reserva: ${formatBRL(Number.isFinite(res) ? res : 0, 0)} • Gasto: ${formatBRL(Number.isFinite(exp) ? exp : 0, 0)}/mês • Renda: ${formatBRL(Number.isFinite(sal) ? sal : 0, 0)}/mês • Nominal: ${nom}% a.a. • Horizonte: ${startY} (${maxY} anos)`;
+    }
+
+    el.innerHTML =
+      `<div><strong>Aba:</strong> ${Core.escapeHtml(tabTitle)} &nbsp;|&nbsp; <strong>Premissas:</strong> CDI ${Core.escapeHtml(formatPct(P.cdi))} • IPCA ${Core.escapeHtml(formatPct(P.ipca))} (${Core.escapeHtml(srcText)})</div>` +
+      `<div>${Core.escapeHtml(details)}</div>`;
+  };
+
   function render() {
     renderKPIs();
     renderChart();
     renderAnswer();
+    window.updatePrintSummary();
   }
 
   initRateInputs();

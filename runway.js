@@ -187,6 +187,7 @@
   const expenseEl = document.getElementById("rwExpense");
   const salaryEl = document.getElementById("rwSalary");
   const netWithdrawDisplayEl = document.getElementById("rwNetWithdrawDisplay");
+  const ipcaDisplayEl = document.getElementById("rwIpcaDisplay");
   const salaryAdjEl = document.getElementById("rwSalaryAdj");
   const nominalEl = document.getElementById("rwNominal");
   const maxYearsEl = document.getElementById("rwMaxYears");
@@ -207,6 +208,9 @@
 
   function syncInputsFromState() {
     if (!portfolioEl) return;
+    [portfolioEl, reserveEl, startYearEl, expenseEl, salaryEl, salaryAdjEl, nominalEl, maxYearsEl].forEach((el) => {
+      if (el) el.removeAttribute("aria-invalid");
+    });
     portfolioEl.value = state.portfolio;
     reserveEl.value = state.reserve;
     includeReserveEl.checked = state.includeReserve;
@@ -234,6 +238,9 @@
     const realPct = computeRealRate(state.nominal, state.ipca);
 
     netWithdrawDisplayEl.textContent = formatBRL(initialWithdraw);
+    if (ipcaDisplayEl) {
+      ipcaDisplayEl.textContent = "Gasto corrigido pelo IPCA (" + formatPct(state.ipca) + " a.a.)";
+    }
     realRateBadgeEl.textContent = `Taxa real: ${realPct >= 0 ? "+" : ""}${formatPct(realPct)} a.a.`;
     realRateBadgeEl.classList.toggle("negative", realPct < 0);
 
@@ -363,6 +370,10 @@
     const styles = getComputedStyle(document.documentElement);
     const textColor = styles.getPropertyValue("--text-muted").trim();
     const gridColor = styles.getPropertyValue("--grid").trim();
+    const tooltipBg = styles.getPropertyValue("--tooltip-bg").trim() || "#0a2540";
+    const tooltipBorder = styles.getPropertyValue("--tooltip-border").trim() || "#1e3a5f";
+    const tooltipTitle = styles.getPropertyValue("--tooltip-title").trim() || "#ffffff";
+    const tooltipBody = styles.getPropertyValue("--tooltip-body").trim() || "#e2e8f0";
 
     let datasets = [];
     let chartType = "line";
@@ -474,9 +485,11 @@
             },
           },
           tooltip: {
-            backgroundColor: "#0a2540",
-            titleColor: "#ffffff",
-            bodyColor: "#e2e8f0",
+            backgroundColor: tooltipBg,
+            borderColor: tooltipBorder,
+            borderWidth: 1,
+            titleColor: tooltipTitle,
+            bodyColor: tooltipBody,
             padding: 12,
             cornerRadius: 8,
             callbacks: {
@@ -552,7 +565,7 @@
             <td>${formatBRL(v.startBal, 0)}</td>
             <td>${formatBRL(v.exp, 0)}</td>
             <td>${formatBRL(v.sal, 0)}</td>
-            <td>${formatBRL(v.wm, 0)}</td>
+            <td>${!r.active && r.withdrawAnnual === 0 ? "—" : formatBRL(v.wm, 0)}</td>
             <td>${formatBRL(v.wa, 0)}</td>
             <td>${formatBRL(v.ya, 0)}</td>
             <td class="${r.active ? "" : "rw-muted-cell"}">${formatBRL(v.end, 0)}</td>
@@ -571,10 +584,21 @@
     const bindNum = (el, key, minVal, maxVal = Infinity, isInt = false) => {
       el.addEventListener("input", () => {
         const v = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
-        if (!Number.isFinite(v) || v < minVal || v > maxVal) return;
+        if (!Number.isFinite(v) || v < minVal || v > maxVal) {
+          el.setAttribute("aria-invalid", "true");
+          return;
+        }
+        el.removeAttribute("aria-invalid");
         state[key] = v;
         saveState();
         renderRunway();
+      });
+      el.addEventListener("blur", () => {
+        el.removeAttribute("aria-invalid");
+        el.value =
+          key === "salaryAdj" || key === "nominal"
+            ? Number(state[key]).toFixed(2)
+            : state[key];
       });
     };
 

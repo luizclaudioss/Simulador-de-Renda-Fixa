@@ -36,6 +36,7 @@
   // DOM refs
   const startDateEl = document.getElementById("simStartDate");
   const endDateEl = document.getElementById("simEndDate");
+  const dateHintEl = document.getElementById("simDateHint");
   const investInputsEl = document.getElementById("simInvestInputs");
   const goalInputsEl = document.getElementById("simGoalInputs");
   const initialEl = document.getElementById("simInitial");
@@ -43,6 +44,7 @@
   const targetNetEl = document.getElementById("simTargetNet");
   const goalMonthlyEl = document.getElementById("simGoalMonthly");
   const bondTypeEl = document.getElementById("simBondType");
+  const bondHintEl = document.getElementById("simBondHint");
   const bondRateEl = document.getElementById("simBondRate");
   const bondRateLabelEl = document.getElementById("simBondRateLabel");
   const custodyEl = document.getElementById("simCustody");
@@ -278,6 +280,21 @@
     simState.expIpca = P.ipca;
     simState.expSelic = P.cdi;
     const { startDate, endDate, totalDays } = getDates();
+    const rawS = new Date(startDateEl.value + "T00:00:00");
+    const rawE = new Date(endDateEl.value + "T00:00:00");
+    const isFallbackDate = !Number.isNaN(rawS.getTime()) && (Number.isNaN(rawE.getTime()) || rawE <= rawS);
+    if (dateHintEl) {
+      if (isFallbackDate) {
+        dateHintEl.textContent =
+          "Data de resgate igual ou anterior à aplicação — simulando 1 ano (365 dias) como fallback.";
+        dateHintEl.classList.add("warn");
+        endDateEl.setAttribute("aria-invalid", "true");
+      } else {
+        dateHintEl.textContent = "";
+        dateHintEl.classList.remove("warn");
+        endDateEl.removeAttribute("aria-invalid");
+      }
+    }
     const bondGross = getBondAnnualGross();
     const bondFee = simState.custody / 100;
     const cdi = simState.expSelic / 100;
@@ -395,7 +412,7 @@
               title: `Líquido (${getBondTitle()})`,
               color: "#635bff",
               main: formatBRL(mainRes.totalNet),
-              sub: `Rentabilidade líquida: +${formatPct(mainRes.netReturnPct)}`,
+              sub: `Rentabilidade líquida: ${mainRes.netReturnPct >= 0 ? "+" : ""}${formatPct(mainRes.netReturnPct)}`,
               badge: `${yearsStr} anos`,
             },
             {
@@ -478,6 +495,10 @@
     const styles = getComputedStyle(document.documentElement);
     const textColor = styles.getPropertyValue("--text-muted").trim();
     const gridColor = styles.getPropertyValue("--grid").trim();
+    const tooltipBg = styles.getPropertyValue("--tooltip-bg").trim() || "#0a2540";
+    const tooltipBorder = styles.getPropertyValue("--tooltip-border").trim() || "#1e3a5f";
+    const tooltipTitle = styles.getPropertyValue("--tooltip-title").trim() || "#ffffff";
+    const tooltipBody = styles.getPropertyValue("--tooltip-body").trim() || "#e2e8f0";
 
     const ctx = document.getElementById("simChart").getContext("2d");
     if (simState.chart) simState.chart.destroy();
@@ -500,9 +521,11 @@
             },
           },
           tooltip: {
-            backgroundColor: "#0a2540",
-            titleColor: "#ffffff",
-            bodyColor: "#e2e8f0",
+            backgroundColor: tooltipBg,
+            borderColor: tooltipBorder,
+            borderWidth: 1,
+            titleColor: tooltipTitle,
+            bodyColor: tooltipBody,
             padding: 12,
             cornerRadius: 8,
             itemSort: (a, b) => (b.parsed.y ?? 0) - (a.parsed.y ?? 0),
@@ -541,7 +564,7 @@
             <td>${formatBRL(r.totalGross)}</td>
             <td>${formatBRL(r.totalCost)}</td>
             <td class="${isBest ? "best-cell" : ""}">${formatBRL(r.totalNet)}</td>
-            <td>+${formatPct(r.netReturnPct)}</td>
+            <td>${r.netReturnPct >= 0 ? "+" : ""}${formatPct(r.netReturnPct)}</td>
           </tr>
         `;
       })
@@ -555,6 +578,17 @@
       bondRateLabelEl.textContent = "Taxa Prefixada (% a.a.)";
     } else {
       bondRateLabelEl.textContent = "Spread Selic+ (% a.a.)";
+    }
+  }
+
+  function updateBondHint() {
+    if (!bondHintEl) return;
+    if (simState.bondType === "educa" || simState.bondType === "renda") {
+      bondHintEl.textContent = "Simulado como resgate único equivalente na data de resgate.";
+    } else if (simState.bondType === "selic") {
+      bondHintEl.textContent = "Taxa B3 isenta até R$ 10.000,00.";
+    } else {
+      bondHintEl.textContent = "";
     }
   }
 
@@ -593,16 +627,31 @@
       simState.custody = simState.bondType === "educa" || simState.bondType === "renda" ? 0.0 : 0.2;
       bondRateEl.value = simState.bondRate;
       custodyEl.value = simState.custody;
+      bondRateEl.removeAttribute("aria-invalid");
+      custodyEl.removeAttribute("aria-invalid");
       updateBondRateLabel();
+      updateBondHint();
       renderSimulator();
     });
 
     const bindNum = (el, key, minVal = -99) => {
       el.addEventListener("input", () => {
         const v = parseFloat(el.value);
-        if (!Number.isFinite(v) || v < minVal) return;
+        if (!Number.isFinite(v) || v < minVal) {
+          el.setAttribute("aria-invalid", "true");
+          return;
+        }
+        el.removeAttribute("aria-invalid");
         simState[key] = v;
         renderSimulator();
+      });
+      el.addEventListener("blur", () => {
+        el.removeAttribute("aria-invalid");
+        const val = simState[key];
+        el.value =
+          key === "bondRate" || key === "custody" || key === "fundFee"
+            ? Number(val).toFixed(2)
+            : val;
       });
     };
 
@@ -640,7 +689,24 @@
       monthlyEl.value = simState.monthly;
       targetNetEl.value = simState.targetNet;
       goalMonthlyEl.value = simState.goalMonthly;
+      [
+        startDateEl,
+        endDateEl,
+        initialEl,
+        monthlyEl,
+        targetNetEl,
+        goalMonthlyEl,
+        bondRateEl,
+        custodyEl,
+        cdbPctEl,
+        lciPctEl,
+        fundPctEl,
+        fundFeeEl,
+      ].forEach((el) => {
+        if (el) el.removeAttribute("aria-invalid");
+      });
       updateBondRateLabel();
+      updateBondHint();
       renderSimulator();
     });
 
@@ -670,6 +736,7 @@
     }
 
     updateBondRateLabel();
+    updateBondHint();
     const panel = document.getElementById("tab-simulator");
     if (panel && panel.classList.contains("active")) renderSimulator();
   }

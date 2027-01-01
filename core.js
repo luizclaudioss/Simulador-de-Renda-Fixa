@@ -112,8 +112,14 @@
     if (!cdiEl || !ipcaEl) return;
 
     const P = getPremises();
-    if (document.activeElement !== cdiEl) cdiEl.value = Number(P.cdi).toFixed(2);
-    if (document.activeElement !== ipcaEl) ipcaEl.value = Number(P.ipca).toFixed(2);
+    if (document.activeElement !== cdiEl) {
+      cdiEl.value = Number(P.cdi).toFixed(2);
+      cdiEl.removeAttribute("aria-invalid");
+    }
+    if (document.activeElement !== ipcaEl) {
+      ipcaEl.value = Number(P.ipca).toFixed(2);
+      ipcaEl.removeAttribute("aria-invalid");
+    }
 
     let text;
     if (P.cdiOverridden || P.ipcaOverridden) {
@@ -138,14 +144,29 @@
     const onInput = (el, key, min) => {
       el.addEventListener("input", () => {
         const v = parseFloat(el.value);
-        if (!Number.isFinite(v) || v < min) return;
+        if (!Number.isFinite(v) || v < min) {
+          el.setAttribute("aria-invalid", "true");
+          return;
+        }
+        el.removeAttribute("aria-invalid");
         setPremise(key, v);
+      });
+      el.addEventListener("blur", () => {
+        el.removeAttribute("aria-invalid");
+        const P = getPremises();
+        el.value = Number(P[key]).toFixed(2);
       });
     };
     onInput(cdiEl, "cdi", 0);
     onInput(ipcaEl, "ipca", -50);
 
-    if (resetBtn) resetBtn.addEventListener("click", resetPremises);
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        cdiEl.removeAttribute("aria-invalid");
+        ipcaEl.removeAttribute("aria-invalid");
+        resetPremises();
+      });
+    }
 
     window.addEventListener("premises-changed", paintPanel);
     paintPanel();

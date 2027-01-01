@@ -6,7 +6,7 @@
   <title>CDI vs IPCA+ vs Pré — Histórico (desde 2000)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -30,7 +30,9 @@
           <span>Exportar PDF</span>
         </button>
         <button id="themeToggle" class="theme-btn" type="button" aria-label="Alternar tema">
-          <span id="themeIcon" class="theme-dot"></span>
+          <svg id="themeIcon" class="theme-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
           <span id="themeLabel">Modo Escuro</span>
         </button>
       </div>
@@ -40,7 +42,7 @@
       <div class="prem-head">
         <div>
           <h2 id="premTitle">Premissas de mercado</h2>
-          <p class="chart-sub">Valem para todas as abas. Por padrão vêm do Banco Central.</p>
+          <p class="chart-sub">Usadas nas projeções futuras (Comparar taxas, Simular aplicação e Quanto dura minha renda). Não alteram o histórico real.</p>
         </div>
         <div class="rates-actions">
           <button id="premReset" class="mini-btn" type="button">Usar valores do BCB</button>
@@ -52,24 +54,24 @@
           <input type="number" id="premCdi" step="0.25" min="0" />
         </label>
         <label class="eq-field">
-          <span>IPCA esperado, 12 meses (% a.a.)</span>
+          <span>IPCA anual p/ projeções (% a.a.)</span>
           <input type="number" id="premIpca" step="0.1" />
         </label>
         <p class="prem-source" id="premSource" aria-live="polite"></p>
       </div>
     </section>
 
-    <nav class="main-tabs" role="tablist">
-      <button type="button" class="tab-btn active" data-tab="history" role="tab" aria-selected="true">
+    <nav class="main-tabs" role="tablist" aria-label="Seções do simulador">
+      <button type="button" id="tab-btn-history" class="tab-btn active" data-tab="history" role="tab" aria-selected="true" aria-controls="tab-history">
         Histórico (desde 2000)
       </button>
-      <button type="button" class="tab-btn" data-tab="comparator" role="tab" aria-selected="false">
+      <button type="button" id="tab-btn-comparator" class="tab-btn" data-tab="comparator" role="tab" aria-selected="false" aria-controls="tab-comparator">
         Comparar taxas
       </button>
-      <button type="button" class="tab-btn" data-tab="simulator" role="tab" aria-selected="false">
+      <button type="button" id="tab-btn-simulator" class="tab-btn" data-tab="simulator" role="tab" aria-selected="false" aria-controls="tab-simulator">
         Simular aplicação
       </button>
-      <button type="button" class="tab-btn" data-tab="runway" role="tab" aria-selected="false">
+      <button type="button" id="tab-btn-runway" class="tab-btn" data-tab="runway" role="tab" aria-selected="false" aria-controls="tab-runway">
         Quanto dura minha renda
       </button>
     </nav>
@@ -82,7 +84,10 @@
       </select>
     </div>
 
-    <main id="tab-history" class="tab-panel active">
+    <main class="tab-panels-root">
+    <section id="printSummary" class="print-summary" aria-hidden="true"></section>
+
+    <section id="tab-history" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-history">
     <p class="answer" id="ansHistory" aria-live="polite"></p>
     <section class="controls-card">
       <div class="control-group">
@@ -138,9 +143,17 @@
                   <div class="dp-col-head">
                     <span class="dp-col-title">Início</span>
                     <div class="dp-year-nav">
-                      <button type="button" class="dp-nav-btn" data-side="start" data-dir="-1" aria-label="Ano anterior">‹</button>
+                      <button type="button" class="dp-nav-btn" data-side="start" data-dir="-1" aria-label="Ano anterior">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </button>
                       <span class="dp-year-label" id="dpStartYear">2000</span>
-                      <button type="button" class="dp-nav-btn" data-side="start" data-dir="1" aria-label="Próximo ano">›</button>
+                      <button type="button" class="dp-nav-btn" data-side="start" data-dir="1" aria-label="Próximo ano">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </button>
                     </div>
                   </div>
                   <div class="dp-months" id="dpStartMonths"></div>
@@ -149,9 +162,17 @@
                   <div class="dp-col-head">
                     <span class="dp-col-title">Fim</span>
                     <div class="dp-year-nav">
-                      <button type="button" class="dp-nav-btn" data-side="end" data-dir="-1" aria-label="Ano anterior">‹</button>
+                      <button type="button" class="dp-nav-btn" data-side="end" data-dir="-1" aria-label="Ano anterior">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </button>
                       <span class="dp-year-label" id="dpEndYear">2026</span>
-                      <button type="button" class="dp-nav-btn" data-side="end" data-dir="1" aria-label="Próximo ano">›</button>
+                      <button type="button" class="dp-nav-btn" data-side="end" data-dir="1" aria-label="Próximo ano">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </button>
                     </div>
                   </div>
                   <div class="dp-months" id="dpEndMonths"></div>
@@ -228,9 +249,9 @@
         Valores brutos, sem incidência de Imposto de Renda ou taxas de custódia.
       </p>
     </details>
-    </main>
+    </section>
 
-    <main id="tab-comparator" class="tab-panel">
+    <section id="tab-comparator" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-comparator">
       <div class="comp-subnav">
         <div class="segmented" id="compModeSelector">
           <button type="button" class="seg-btn active" data-compmode="eq">Converter uma taxa</button>
@@ -240,7 +261,7 @@
       </div>
 
       <div id="compViewEq" class="comp-view active">
-      <section class="chart-card">
+      <section class="controls-card comp-eq-card">
         <div class="chart-header">
           <div>
             <h2>Equivalência Rápida de Taxas</h2>
@@ -277,6 +298,10 @@
               </select>
             </div>
           </label>
+          <label class="eq-field">
+            <span>Valor base (R$)</span>
+            <input type="number" id="eqAmount" step="100" min="1" value="10000" />
+          </label>
         </div>
         <div class="eq-grid" id="eqGrid"></div>
       </section>
@@ -290,7 +315,10 @@
             <h2>Comparador Lado a Lado (Qual rende mais líquido?)</h2>
             <p class="chart-sub">Edite as opções abaixo para comparar CDB, LCI/LCA, Tesouro IPCA+ e Prefixado</p>
           </div>
-          <button type="button" id="addOfferBtn" class="mini-btn">+ Adicionar opção</button>
+          <div class="rates-actions">
+            <button type="button" id="addOfferBtn" class="mini-btn">+ Adicionar opção</button>
+            <button type="button" id="resetOffersBtn" class="mini-btn">Restaurar padrão</button>
+          </div>
         </div>
         <div class="eq-input-row">
           <label class="eq-field">
@@ -316,6 +344,9 @@
           <div>
             <h2>Ranking Líquido no Vencimento</h2>
             <p class="chart-sub" id="compChartSub"></p>
+          </div>
+          <div class="chart-actions">
+            <button type="button" id="downloadCompPngBtn" class="mini-btn">Baixar gráfico (PNG)</button>
           </div>
         </div>
         <div class="comp-chart-wrapper">
@@ -356,9 +387,9 @@
           O IR incide sobre o rendimento bruto acumulado no vencimento. Valores isentos (LCI/LCA/CRI/CRA/Debêntures Incentivadas) têm alíquota 0%.
         </p>
       </details>
-    </main>
+    </section>
 
-    <main id="tab-simulator" class="tab-panel">
+    <section id="tab-simulator" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-simulator">
       <p class="answer" id="ansSimulator" aria-live="polite"></p>
       <section class="controls-card">
         <div class="control-group">
@@ -369,14 +400,18 @@
           </div>
         </div>
 
-        <div class="control-group">
-          <label class="control-label" for="simStartDate">Data da Aplicação</label>
-          <input type="date" id="simStartDate" class="sim-date-input" />
-        </div>
-
-        <div class="control-group">
-          <label class="control-label" for="simEndDate">Data do Resgate</label>
-          <input type="date" id="simEndDate" class="sim-date-input" value="2031-03-01" />
+        <div class="control-group sim-dates-group">
+          <div class="sim-inline-fields">
+            <div class="control-group">
+              <label class="control-label" for="simStartDate">Data da Aplicação</label>
+              <input type="date" id="simStartDate" class="sim-date-input" />
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="simEndDate">Data do Resgate</label>
+              <input type="date" id="simEndDate" class="sim-date-input" value="2031-03-01" />
+            </div>
+          </div>
+          <p class="inline-hint" id="simDateHint" aria-live="polite"></p>
         </div>
 
         <div class="control-group sim-amount-group" id="simInvestInputs">
@@ -419,7 +454,8 @@
 
         <div class="control-group rates-group">
           <div class="rates-header">
-            <button type="button" id="simResetBtn" class="mini-btn">Restaurar padrões</button>
+            <span class="control-label">Parâmetros das Alternativas</span>
+            <button type="button" id="simResetBtn" class="mini-btn">Restaurar padrão</button>
           </div>
           <div class="sim-params-grid">
             <label class="eq-field">
@@ -453,15 +489,16 @@
               <div class="sim-dual-input">
                 <div class="sim-dual-field">
                   <input type="number" id="simFundPct" step="1" min="0" value="98" placeholder="98" aria-label="Fundo DI % CDI" />
-                  <small>% CDI</small>
+                  <span class="sim-dual-unit">% CDI</span>
                 </div>
                 <div class="sim-dual-field">
                   <input type="number" id="simFundFee" step="0.1" min="0" value="0.50" placeholder="0.50" aria-label="Taxa adm Fundo DI (% a.a.)" />
-                  <small>Adm %</small>
+                  <span class="sim-dual-unit">Adm %</span>
                 </div>
               </div>
             </label>
           </div>
+          <p class="inline-hint" id="simBondHint" aria-live="polite"></p>
         </div>
       </section>
 
@@ -512,9 +549,9 @@
           <strong>Premissas da simulação:</strong> A alíquota de IR regressivo é calculada pela quantidade exata de dias corridos de cada aporte até a data de resgate (22,5% até 180d; 20% até 360d; 17,5% até 720d; 15% acima de 720d). Regra B3 aplicada de forma contínua: 0,20% a.a. para Prefixado/IPCA+; no <strong>Tesouro Selic</strong>, isenção até R$ 10.000,00 (0,20% a.a. apenas sobre o saldo excedente); no <strong>Educa+</strong> e <strong>Renda+</strong>, 0,00% se mantidos até o vencimento. O <strong>Fundo DI</strong> considera come-cotas semestral de 15% em maio e novembro (com ajuste complementar no resgate). LCI/LCA e Poupança são isentas de IR (Poupança sem TR).
         </p>
       </details>
-    </main>
+    </section>
 
-    <main id="tab-runway" class="tab-panel">
+    <section id="tab-runway" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-runway">
       <p class="answer" id="ansRunway" aria-live="polite"></p>
       <section class="controls-card">
         <div class="control-group">
@@ -528,6 +565,7 @@
 
         <div class="rw-inline-summary">
           <span class="rw-pill-stat">Retirada líquida inicial (gasto − renda): <strong id="rwNetWithdrawDisplay">R$ 6.000,00</strong>/mês</span>
+          <span class="rw-pill-stat" id="rwIpcaDisplay"></span>
           <span class="rw-pill-stat rw-real-badge" id="rwRealRateBadge">Taxa real: +5,07% a.a.</span>
         </div>
 
@@ -535,7 +573,7 @@
           <div class="rates-header">
             <label class="control-label">Premissas da Carteira e Fluxo Mensal (salvas localmente no navegador)</label>
             <div class="rates-actions">
-                <button type="button" id="rwResetBtn" class="mini-btn">Restaurar padrões</button>
+                <button type="button" id="rwResetBtn" class="mini-btn">Restaurar padrão</button>
             </div>
           </div>
 
@@ -561,7 +599,7 @@
               <input type="number" id="rwSalaryAdj" step="0.1" value="5.00" />
             </label>
             <label class="eq-field">
-              <span>Rentab. Nominal Líquida (% a.a.)</span>
+              <span>Rentab. Nominal Líquida <span class="field-note">(líquida de IR, % a.a.)</span></span>
               <input type="number" id="rwNominal" step="0.05" value="10.32" />
             </label>
             <label class="eq-field">
@@ -569,11 +607,11 @@
               <div class="sim-dual-input">
                 <div class="sim-dual-field">
                   <input type="number" id="rwStartYear" step="1" min="2000" max="2200" value="2027" aria-label="Ano inicial" />
-                  <small>Início</small>
+                  <span class="sim-dual-unit">Início</span>
                 </div>
                 <div class="sim-dual-field">
                   <input type="number" id="rwMaxYears" step="5" min="10" max="100" value="60" aria-label="Horizonte em anos" />
-                  <small>Anos</small>
+                  <span class="sim-dual-unit">Anos</span>
                 </div>
               </div>
             </label>
@@ -644,15 +682,14 @@
             <thead>
               <tr>
                 <th>Ano</th>
-                <th>Saldo Inicial</th>
+                <th>Saldo inicial</th>
                 <th>Gasto/mês</th>
                 <th>Renda/mês</th>
                 <th>Saque/mês</th>
-                <th>Saque Anual</th>
-                <th>Rend. Nominal</th>
-                <th>Saldo Nominal</th>
-                <th>Infl. Acum.</th>
-                <th>Saldo Real</th>
+                <th>Saque anual</th>
+                <th>Rendimento</th>
+                <th>Saldo final</th>
+                <th>Inflação acumulada</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -670,16 +707,20 @@
           Os valores digitados ficam salvos apenas no <code>localStorage</code> do seu navegador.
         </p>
       </details>
+    </section>
     </main>
 
     <details class="glossary">
       <summary>Glossário</summary>
       <dl class="gloss-list">
         <dt>CDI</dt><dd>Taxa de referência dos CDBs e fundos DI. Usada como rendimento do pós-fixado. No painel de premissas, é a Selic/CDI anual.</dd>
-        <dt>IPCA</dt><dd>Inflação oficial. Na premissa, é a variação acumulada dos últimos 12 meses.</dd>
+        <dt>IPCA</dt><dd>Inflação oficial do país. No histórico, mede a variação mensal real; no painel de premissas (“IPCA anual p/ projeções”), representa a taxa anual usada nas simulações futuras.</dd>
         <dt>Nominal</dt><dd>Rendimento antes de descontar a inflação.</dd>
         <dt>Real</dt><dd>Ganho acima da inflação: (1 + nominal) ÷ (1 + IPCA) − 1.</dd>
+        <dt>CAGR</dt><dd>Taxa de crescimento anual composta (Compound Annual Growth Rate): retorno médio anual equivalente considerando capitalização composta no período.</dd>
         <dt>Bruto e líquido</dt><dd>Bruto é o rendimento sem impostos e taxas. Líquido é o valor após IR e taxas (custódia ou administração).</dd>
+        <dt>IR regressivo</dt><dd>Alíquota de Imposto de Renda sobre o ganho na renda fixa que cai conforme o prazo: 22,5% (até 180 dias), 20% (181 a 360), 17,5% (361 a 720) e 15% (acima de 720 dias).</dd>
+        <dt>Taxa B3 / Custódia</dt><dd>Tarifa anual cobrada pela B3 sobre o saldo no Tesouro Direto (0,20% a.a. em geral; no Tesouro Selic há isenção até R$ 10.000,00; em Educa+ e Renda+ pode ser 0% se mantidos até o vencimento).</dd>
         <dt>Saldo real</dt><dd>Valor expresso em reais de hoje, já descontada a inflação acumulada.</dd>
         <dt>Renda perpétua real</dt><dd>Retirada mensal que mantém o poder de compra do saldo sem consumi-lo.</dd>
         <dt>Come-cotas</dt><dd>Antecipação semestral de 15% de IR em fundos DI, em maio e novembro.</dd>
