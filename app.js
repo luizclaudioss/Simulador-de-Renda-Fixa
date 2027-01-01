@@ -168,7 +168,6 @@
   const headerSubtitleEl = document.getElementById("headerSubtitle");
   const syncStatusEl = document.getElementById("syncStatus");
   const syncTextEl = document.getElementById("syncText");
-  const refreshBtn = document.getElementById("refreshBtn");
   const exportPdfBtn = document.getElementById("exportPdfBtn");
   const downloadMainPngBtn = document.getElementById("downloadMainPngBtn");
   const themeToggle = document.getElementById("themeToggle");
@@ -384,7 +383,6 @@
       renderChart();
     });
 
-    if (refreshBtn) refreshBtn.addEventListener("click", () => syncFromBCB());
     exportPdfBtn.addEventListener("click", () => window.print());
     downloadMainPngBtn.addEventListener("click", () => {
       const legendItems = state.chart ? getMainChartLegendItems(state.chart.data.datasets) : [];
@@ -969,7 +967,6 @@
 
   async function syncFromBCB() {
     setSyncStatus("loading", "Sincronizando com BCB...");
-    if (refreshBtn) refreshBtn.disabled = true;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -1027,12 +1024,9 @@
       const latestLabel = DATA.length ? formatMonthLabel(DATA[DATA.length - 1].m) : "—";
       const reason = err && err.name === "AbortError" ? "tempo esgotado (15s)" : (err && err.message) || "erro de rede";
       setSyncStatus("offline", `Base local até ${latestLabel} (offline)`, `Falha na sincronização: ${reason}`);
-      clearTimeout(timer);
-      if (refreshBtn) refreshBtn.disabled = false;
       return;
     } finally {
       clearTimeout(timer);
-      if (refreshBtn) refreshBtn.disabled = false;
     }
 
     // Parse and merge fetched data outside the network catch so UI errors never look like offline failures

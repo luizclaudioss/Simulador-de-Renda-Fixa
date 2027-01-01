@@ -119,11 +119,11 @@
     if (P.cdiOverridden || P.ipcaOverridden) {
       text = "Você alterou ao menos uma premissa. Ela vale para todas as abas até você usar os valores do BCB.";
     } else if (P.source === "live") {
-      text = "Valores automáticos do Banco Central (ao vivo). Clique em Atualizar BCB para buscar novamente.";
+      text = "Valores automáticos do Banco Central (ao vivo).";
     } else if (P.source === "offline") {
       text = "Sem conexão com o Banco Central. Usando a base local até a última data disponível.";
     } else {
-      text = "Valores de referência locais. Clique em Atualizar BCB para usar os dados oficiais.";
+      text = "Valores de referência locais.";
     }
     if (srcEl) srcEl.textContent = text;
     if (resetBtn) resetBtn.disabled = !(P.cdiOverridden || P.ipcaOverridden);
