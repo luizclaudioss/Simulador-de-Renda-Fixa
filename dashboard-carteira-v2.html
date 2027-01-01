@@ -1,0 +1,51 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Simulador de Duração da Carteira</title><style>
+*{box-sizing:border-box}body{font-family:Segoe UI,Arial,sans-serif;background:#f1f5f9;margin:0;color:#0f172a}
+header{background:#0f172a;color:#fff;padding:18px 28px}h1{margin:0;font-size:21px}header p{margin:4px 0 0;color:#94a3b8;font-size:13px}
+.wrap{display:grid;grid-template-columns:300px 1fr;gap:16px;padding:16px 24px;max-width:1400px;margin:auto}@media(max-width:900px){.wrap{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 3px #0001}.card h3{margin:0 0 10px;font-size:14px;color:#475569}
+label{display:block;font-size:12px;color:#475569;margin-top:10px}label b{float:right;color:#0f172a}input[type=range]{width:100%}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}.kpi small{color:#64748b;font-size:12px}.kpi b{display:block;font-size:20px;margin-top:4px}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;margin-bottom:16px}svg{width:100%;height:auto}
+table{border-collapse:collapse;width:100%;font-size:12px}th,td{padding:6px;text-align:center;border:1px solid #fff}th{background:#f8fafc}.sc{max-height:380px;overflow:auto}.sc th{position:sticky;top:0}.sc td{text-align:right;border-bottom:1px solid #e2e8f0}
+button{padding:6px 10px;margin:4px 4px 0 0;border:1px solid #cbd5e1;background:#fff;border-radius:6px;cursor:pointer;font-size:12px}.tt{position:fixed;background:#0f172a;color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;pointer-events:none;display:none}
+</style></head><body><header><h1>Simulador de Duração da Carteira Líquida</h1><p>Previdência tratada à parte · saque = gasto − salário · rendimento = (saldo inicial − saque anual/2) × taxa</p></header>
+<div class="wrap"><aside class="card"><h3>Premissas</h3><div id="ctl"></div><h3 style="margin-top:16px">Cenários rápidos</h3>
+<button onclick="pre(.11)">CDI 11%</button><button onclick="pre(.1032)">CDI 9,5% (base)</button><button onclick="pre(.0986)">CDI 8,5%</button><button onclick="reset()">Restaurar</button></aside>
+<section><div class="k" id="kpi"></div><div class="g2"><div class="card"><h3>Saldo final: nominal vs. real (R$ de 2026)</h3><svg id="c1" viewBox="0 0 640 300"></svg></div>
+<div class="card"><h3>Saque anual vs. rendimento anual</h3><svg id="c2" viewBox="0 0 640 300"></svg></div></div>
+<div class="g2"><div class="card"><h3>Sensibilidade: ano de esgotamento (retorno × gasto mensal)</h3><div id="heat"></div></div>
+<div class="card"><h3>Composição (dez/2026)</h3><svg id="c3" viewBox="0 0 640 220"></svg></div></div>
+<div class="card"><h3>Detalhamento anual</h3><div class="sc"><table id="tb"></table></div></div></section></div><div class="tt" id="tt"></div>
+<script>
+const DEF={s0:1458215.08,prev:411520.65,gasto:11000,sal:3000,inf:5,rs:5,r:10.32,rp:5};let P={...DEF};
+const defs=[['s0','Saldo líquido inicial',500000,4000000,10000,v=>f(v)],['prev','Previdência (à parte)',0,2000000,10000,v=>f(v)],['gasto','Gasto mensal',3000,30000,100,v=>f(v)],['sal','Salário mensal',0,15000,100,v=>f(v)],['inf','Inflação a.a.',0,15,.1,v=>v.toFixed(1)+'%'],['rs','Reajuste salarial a.a.',0,15,.1,v=>v.toFixed(1)+'%'],['r','Rentab. nominal a.a.',4,16,.01,v=>v.toFixed(2)+'%'],['rp','Rentab. previdência a.a.',0,15,.1,v=>v.toFixed(1)+'%']];
+const f=v=>'R$ '+Math.round(v).toLocaleString('pt-BR'),m=v=>Math.abs(v)>=1e6?'R$ '+(v/1e6).toFixed(1).replace('.',',')+' mi':'R$ '+Math.round(v/1e3)+' mil';
+function sim(p,end=2100){let b=p.s0,o=[];for(let y=2027;y<=end;y++){const n=y-2026,I=Math.pow(1+p.inf/100,n),g=p.gasto*I,sl=p.sal*Math.pow(1+p.rs/100,n),sq=Math.max(0,g-sl)*12,rd=b>0?Math.max(0,(b-sq/2)*p.r/100):0,fm=Math.max(0,b+rd-sq),pv=p.prev*Math.pow(1+p.rp/100,n);
+o.push({ano:y,ini:b,g,sl,sq,rd,fim:fm,I,real:fm/I,pv,tot:(fm+pv)/I});b=fm}return o}
+function dur(o){const i=o.findIndex(d=>d.fim==0);if(i<0)return{a:null,y:null};const d=o[i];return{a:i+(d.sq>d.rd?d.ini/(d.sq-d.rd):1),y:d.ano}}
+function build(){ctl.innerHTML=defs.map(d=>`<label>${d[1]}<b id="v_${d[0]}"></b><input type="range" id="i_${d[0]}" min="${d[2]}" max="${d[3]}" step="${d[4]}"></label>`).join('');
+defs.forEach(d=>{const e=document.getElementById('i_'+d[0]);e.oninput=()=>{P[d[0]]=+e.value;draw()}})}
+function sync(){defs.forEach(d=>{document.getElementById('i_'+d[0]).value=P[d[0]];document.getElementById('v_'+d[0]).textContent=d[5](P[d[0]])})}
+function pre(r){P.r=r*100;draw()}function reset(){P={...DEF};draw()}
+const tt=document.getElementById('tt');
+function chart(id,series,cols,names){const W=640,H=300,p={l:62,r:12,t:22,b:24},x0=2027,x1=2100;const mx=Math.max(1,...series.flat().map(s=>s[1]))*1.05;
+const X=a=>p.l+(a-x0)/(x1-x0)*(W-p.l-p.r),Y=v=>H-p.b-v/mx*(H-p.t-p.b);let s='';
+for(let i=0;i<=4;i++){const y=Y(mx*i/4);s+=`<line x1="${p.l}" x2="${W-p.r}" y1="${y}" y2="${y}" stroke="#e2e8f0"/><text x="${p.l-5}" y="${y+4}" font-size="10" text-anchor="end" fill="#64748b">${m(mx*i/4)}</text>`}
+for(let a=2030;a<=2100;a+=10)s+=`<text x="${X(a)}" y="${H-6}" font-size="10" text-anchor="middle" fill="#64748b">${a}</text>`;
+series.forEach((sr,i)=>s+=`<path d="${sr.map((q,j)=>(j?'L':'M')+X(q[0]).toFixed(1)+' '+Y(q[1]).toFixed(1)).join('')}" fill="none" stroke="${cols[i]}" stroke-width="2.4"/>`);
+s+=names.map((n,i)=>`<text x="${p.l+8+i*150}" y="12" font-size="11" fill="${cols[i]}">● ${n}</text>`).join('')+`<line id="${id}v" y1="${p.t}" y2="${H-p.b}" stroke="#94a3b8" style="display:none"/><rect x="${p.l}" y="0" width="${W-p.l-p.r}" height="${H}" fill="transparent" id="${id}r"/>`;
+const svg=document.getElementById(id);svg.innerHTML=s;const r=document.getElementById(id+'r'),v=document.getElementById(id+'v');
+r.onmousemove=e=>{const b=svg.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*W,a=Math.max(x0,Math.min(x1,Math.round(x0+(px-p.l)/(W-p.l-p.r)*(x1-x0))));v.setAttribute('x1',X(a));v.setAttribute('x2',X(a));v.style.display='';tt.style.display='block';tt.style.left=e.clientX+12+'px';tt.style.top=e.clientY+12+'px';tt.innerHTML='<b>'+a+'</b><br>'+series.map((sr,i)=>names[i]+': '+f(sr[a-x0][1])).join('<br>')};r.onmouseleave=()=>{tt.style.display='none';v.style.display='none'}}
+function draw(){sync();const o=sim(P),d=dur(o),pk=o.reduce((a,b)=>b.fim>a.fim?b:a),real=(1+P.r/100)/(1+P.inf/100)-1,perp=P.s0*real/12,sq0=Math.max(0,P.gasto-P.sal);
+const k=[['Duração da carteira',d.a==null?'> 74 anos':d.a.toFixed(1).replace('.',',')+' anos'],['Esgotamento',d.y||'Não esgota'],['Saque mensal inicial (2027)',f(sq0*(1+P.inf/100))],['Pico nominal',m(pk.fim)+' ('+pk.ano+')'],['Taxa real',(real*100).toFixed(2).replace('.',',')+'% a.a.'],['Renda perpétua real',f(perp)+'/mês'],['Total c/ previdência',f(P.s0+P.prev)]];
+kpi.innerHTML=k.map(x=>`<div class="card kpi"><small>${x[0]}</small><b>${x[1]}</b></div>`).join('');
+chart('c1',[o.map(x=>[x.ano,x.fim]),o.map(x=>[x.ano,x.real]),o.map(x=>[x.ano,x.tot])],['#2563eb','#16a34a','#f59e0b'],['Nominal','Real 2026','Real + previdência']);
+chart('c2',[o.map(x=>[x.ano,x.sq]),o.map(x=>[x.ano,x.rd])],['#dc2626','#16a34a'],['Saque anual','Rendimento']);
+const rs=[8,9,10,10.32,11,12],gs=[8000,9500,11000,12500,14000];let h='<table><tr><th>Gasto \\ Retorno</th>'+rs.map(r=>`<th>${r}%</th>`).join('')+'</tr>';
+gs.forEach(g=>{h+=`<tr><th>${f(g)}</th>`+rs.map(r=>{const x=dur(sim({...P,gasto:g,r}));const t=x.y?Math.min(1,(x.y-2027)/50):1;return `<td style="background:hsl(${t*130},70%,${88-t*20}%);text-align:center">${x.y||'Não esgota'}</td>`}).join('')+'</tr>'});heat.innerHTML=h+'</table>';
+const T=P.s0,C=[['Renda Fixa',909416.09,'#2563eb'],['Tesouro Direto',430827.99,'#f59e0b'],['Renda Variável',117971,'#16a34a']],T0=1458215.08;let a=-Math.PI/2,s='';
+C.forEach((c,i)=>{const w=c[1]/T0*2*Math.PI,x1=110+90*Math.cos(a),y1=110+90*Math.sin(a),x2=110+90*Math.cos(a+w),y2=110+90*Math.sin(a+w);s+=`<path d="M110 110L${x1} ${y1}A90 90 0 ${w>Math.PI?1:0} 1 ${x2} ${y2}Z" fill="${c[2]}"/><rect x="250" y="${60+i*45}" width="14" height="14" fill="${c[2]}"/><text x="272" y="${72+i*45}" font-size="13">${c[0]}</text><text x="272" y="${88+i*45}" font-size="12" fill="#64748b">${f(c[1])} · ${(c[1]/T0*100).toFixed(1).replace('.',',')}%</text>`;a+=w});
+c3.innerHTML=s+'<circle cx="110" cy="110" r="48" fill="#fff"/><text x="110" y="115" text-anchor="middle" font-size="13" font-weight="600">'+m(T0)+'</text>';
+tb.innerHTML='<tr><th>Ano</th><th>Saldo inicial</th><th>Saque mensal</th><th>Saque anual</th><th>Rendimento</th><th>Saldo final</th><th>Saldo real</th><th>Previdência</th></tr>'+o.filter(x=>x.ini>0||x.ano==d.y).map(x=>`<tr><td>${x.ano}</td><td>${f(x.ini)}</td><td>${f(x.sq/12)}</td><td>${f(x.sq)}</td><td>${f(x.rd)}</td><td>${f(x.fim)}</td><td>${f(x.real)}</td><td>${f(x.pv)}</td></tr>`).join('')}
+build();draw();
+</script></body></html>

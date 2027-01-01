@@ -118,23 +118,9 @@
     return `${MONTH_NAMES[parseInt(m, 10) - 1]}/${y}`;
   }
 
-  function formatPct(val, decimals = 2) {
-    return (
-      val.toLocaleString("pt-BR", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }) + "%"
-    );
-  }
+  const formatPct = Core.formatPct;
 
-  function formatBRL(val) {
-    return val.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
+  const formatBRL = Core.formatBRL;
 
   function computeTrailing12mIpca(rows) {
     if (!rows || rows.length < 12) return 4.63;
@@ -1096,9 +1082,24 @@
     }
   }
 
+  function renderAnswer() {
+    const el = document.getElementById("ansHistory");
+    if (!el || !DATA.length || !fullIndex.cdi || !fullIndex.ipca) return;
+    const a = state.startIdx;
+    const b = state.endIdx + 1;
+    const cdiGrowth = fullIndex.cdi[b] / fullIndex.cdi[a];
+    const ipcaGrowth = fullIndex.ipca[b] / fullIndex.ipca[a];
+    const amount = state.initialAmount;
+    el.textContent =
+      `De ${formatMonthLabel(DATA[state.startIdx].m)} a ${formatMonthLabel(DATA[state.endIdx].m)}, ` +
+      `${formatBRL(amount)} aplicados no CDI viram ${formatBRL(amount * cdiGrowth)}. ` +
+      `A inflação (IPCA) no período foi de ${formatPct((ipcaGrowth - 1) * 100)}.`;
+  }
+
   function render() {
     renderKPIs();
     renderChart();
+    renderAnswer();
   }
 
   initRateInputs();

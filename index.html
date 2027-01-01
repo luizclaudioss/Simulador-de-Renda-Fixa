@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CDI vs IPCA+ vs Pré — Série Histórica (desde 2000)</title>
+  <title>CDI vs IPCA+ vs Pré — Histórico (desde 2000)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -21,7 +21,6 @@
             <span class="sync-dot" aria-hidden="true"></span>
             <span id="syncText">Base local até Out/2026</span>
           </span>
-          <button id="refreshBtn" class="mini-btn" type="button" title="Atualizar séries diretamente do Banco Central">Atualizar BCB</button>
         </div>
         <h1>Renda Fixa Brasileira</h1>
         <p id="headerSubtitle" class="subtitle">Série histórica mensal de <strong>CDI</strong>, <strong>IPCA+</strong> e <strong>Prefixado</strong> (Jan/2000 – Out/2026 • 322 meses)</p>
@@ -37,30 +36,55 @@
       </div>
     </header>
 
+    <section class="premises-card" aria-labelledby="premTitle">
+      <div class="prem-head">
+        <div>
+          <h2 id="premTitle">Premissas de mercado</h2>
+          <p class="chart-sub">Valem para todas as abas. Por padrão vêm do Banco Central.</p>
+        </div>
+        <div class="rates-actions">
+          <button id="refreshBtn" class="mini-btn" type="button" title="Buscar CDI e IPCA diretamente do Banco Central">Atualizar BCB</button>
+          <button id="premReset" class="mini-btn" type="button">Usar valores do BCB</button>
+        </div>
+      </div>
+      <div class="prem-grid">
+        <label class="eq-field">
+          <span>CDI / Selic (% a.a.)</span>
+          <input type="number" id="premCdi" step="0.25" min="0" />
+        </label>
+        <label class="eq-field">
+          <span>IPCA esperado, 12 meses (% a.a.)</span>
+          <input type="number" id="premIpca" step="0.1" />
+        </label>
+        <p class="prem-source" id="premSource" aria-live="polite"></p>
+      </div>
+    </section>
+
     <nav class="main-tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="history" role="tab" aria-selected="true">
-        Série Histórica (desde 2000)
+        Histórico (desde 2000)
       </button>
       <button type="button" class="tab-btn" data-tab="comparator" role="tab" aria-selected="false">
-        Comparador &amp; Equivalência de Taxas
+        Comparar taxas
       </button>
       <button type="button" class="tab-btn" data-tab="simulator" role="tab" aria-selected="false">
-        Simulador com Data de Resgate
+        Simular aplicação
       </button>
       <button type="button" class="tab-btn" data-tab="runway" role="tab" aria-selected="false">
-        Duração do Patrimônio
+        Quanto dura minha renda
       </button>
     </nav>
     <div class="mobile-tab-bar">
       <select id="mobileTabSelect" aria-label="Selecionar seção">
-        <option value="history">Série Histórica (desde 2000)</option>
-        <option value="comparator">Comparador &amp; Equivalência de Taxas</option>
-        <option value="simulator">Simulador com Data de Resgate</option>
-        <option value="runway">Duração do Patrimônio</option>
+        <option value="history">Histórico (desde 2000)</option>
+        <option value="comparator">Comparar taxas</option>
+        <option value="simulator">Simular aplicação</option>
+        <option value="runway">Quanto dura minha renda</option>
       </select>
     </div>
 
     <main id="tab-history" class="tab-panel active">
+    <p class="answer" id="ansHistory" aria-live="polite"></p>
     <section class="controls-card">
       <div class="control-group">
         <label class="control-label">Visualização</label>
@@ -194,7 +218,8 @@
       </div>
     </section>
 
-    <footer class="footer">
+    <details class="method">
+      <summary>Metodologia e premissas</summary>
       <p>
         <strong>Metodologia:</strong> Dados mensais oficiais do Banco Central do Brasil —
         <strong>CDI</strong> (série SGS 4391, acumulada no mês) e <strong>IPCA</strong> (série SGS 433, variação mensal).
@@ -203,13 +228,13 @@
         As séries prefixadas utilizam <code>(1 + taxa_anual)^(1/12) - 1</code> ao mês.
         Valores brutos, sem incidência de Imposto de Renda ou taxas de custódia.
       </p>
-    </footer>
+    </details>
     </main>
 
     <main id="tab-comparator" class="tab-panel">
       <div class="comp-subnav">
         <div class="segmented" id="compModeSelector">
-          <button type="button" class="seg-btn active" data-compmode="eq">Converter 1 Taxa</button>
+          <button type="button" class="seg-btn active" data-compmode="eq">Converter uma taxa</button>
           <button type="button" class="seg-btn" data-compmode="compare">Comparar Ofertas</button>
         </div>
         <span class="comp-live-rates" id="compLiveRates">CDI 13,65% • IPCA 4,63%</span>
@@ -259,6 +284,7 @@
       </div>
 
       <div id="compViewCompare" class="comp-view">
+      <p class="answer" id="ansComparator" aria-live="polite"></p>
       <section class="table-card">
         <div class="table-header">
           <div>
@@ -281,14 +307,6 @@
           <label class="eq-field">
             <span>Valor a Investir (R$)</span>
             <input type="number" id="compAmount" step="100" min="1" value="10000" />
-          </label>
-          <label class="eq-field">
-            <span>IPCA Projetado (% a.a.)</span>
-            <input type="number" id="compIpcaProj" step="0.1" min="-10" max="100" value="4.63" />
-          </label>
-          <label class="eq-field">
-            <span>CDI Projetado (% a.a.)</span>
-            <input type="number" id="compCdiProj" step="0.25" min="0" max="100" value="13.65" />
           </label>
         </div>
         <div class="offers-list" id="offersList"></div>
@@ -331,16 +349,18 @@
       </section>
       </div>
 
-      <footer class="footer">
+      <details class="method">
+      <summary>Metodologia e premissas</summary>
         <p>
           <strong>Tabela regressiva de IR usada:</strong> até 180 dias (22,5%), de 181 a 360 dias (20%), de 361 a 720 dias (17,5%) e acima de 720 dias (15%).
           Prazos em meses são convertidos pela média de 30,4375 dias/mês (ex.: 12m ≈ 365 dias → 17,5%; 24m ≈ 730 dias → 15%).
           O IR incide sobre o rendimento bruto acumulado no vencimento. Valores isentos (LCI/LCA/CRI/CRA/Debêntures Incentivadas) têm alíquota 0%.
         </p>
-      </footer>
+      </details>
     </main>
 
     <main id="tab-simulator" class="tab-panel">
+      <p class="answer" id="ansSimulator" aria-live="polite"></p>
       <section class="controls-card">
         <div class="control-group">
           <label class="control-label">Objetivo da Simulação</label>
@@ -422,14 +442,6 @@
               <input type="number" id="simCustody" step="0.05" min="0" value="0.20" />
             </label>
             <label class="eq-field">
-              <span>IPCA Esperado (% a.a.)</span>
-              <input type="number" id="simExpIpca" step="0.1" value="4.63" />
-            </label>
-            <label class="eq-field">
-              <span>Selic / CDI (% a.a.)</span>
-              <input type="number" id="simExpSelic" step="0.25" min="0" value="13.65" />
-            </label>
-            <label class="eq-field">
               <span>CDB (% do CDI)</span>
               <input type="number" id="simCdbPct" step="1" min="0" value="100" />
             </label>
@@ -495,14 +507,16 @@
         </div>
       </section>
 
-      <footer class="footer">
+      <details class="method">
+      <summary>Metodologia e premissas</summary>
         <p>
           <strong>Premissas da simulação:</strong> A alíquota de IR regressivo é calculada pela quantidade exata de dias corridos de cada aporte até a data de resgate (22,5% até 180d; 20% até 360d; 17,5% até 720d; 15% acima de 720d). Regra B3 aplicada de forma contínua: 0,20% a.a. para Prefixado/IPCA+; no <strong>Tesouro Selic</strong>, isenção até R$ 10.000,00 (0,20% a.a. apenas sobre o saldo excedente); no <strong>Educa+</strong> e <strong>Renda+</strong>, 0,00% se mantidos até o vencimento. O <strong>Fundo DI</strong> considera come-cotas semestral de 15% em maio e novembro (com ajuste complementar no resgate). LCI/LCA e Poupança são isentas de IR (Poupança sem TR).
         </p>
-      </footer>
+      </details>
     </main>
 
     <main id="tab-runway" class="tab-panel">
+      <p class="answer" id="ansRunway" aria-live="polite"></p>
       <section class="controls-card">
         <div class="control-group">
           <label class="control-label">Visualização do Gráfico</label>
@@ -514,7 +528,7 @@
         </div>
 
         <div class="rw-inline-summary">
-          <span class="rw-pill-stat">Saque inicial: <strong id="rwNetWithdrawDisplay">R$ 6.000,00</strong>/mês</span>
+          <span class="rw-pill-stat">Retirada líquida inicial (gasto − renda): <strong id="rwNetWithdrawDisplay">R$ 6.000,00</strong>/mês</span>
           <span class="rw-pill-stat rw-real-badge" id="rwRealRateBadge">Taxa real: +5,07% a.a.</span>
         </div>
 
@@ -522,8 +536,7 @@
           <div class="rates-header">
             <label class="control-label">Premissas da Carteira e Fluxo Mensal (salvas localmente no navegador)</label>
             <div class="rates-actions">
-              <button type="button" id="rwUseBcbIpcaBtn" class="mini-btn">Usar IPCA 12M (BCB)</button>
-              <button type="button" id="rwResetBtn" class="mini-btn">Restaurar padrões</button>
+                <button type="button" id="rwResetBtn" class="mini-btn">Restaurar padrões</button>
             </div>
           </div>
 
@@ -545,10 +558,6 @@
               <input type="number" id="rwSalary" step="100" min="0" value="2000" />
             </label>
             <label class="eq-field">
-              <span>IPCA / Reajuste Gastos (% a.a.)</span>
-              <input type="number" id="rwIpca" step="0.1" value="5.00" />
-            </label>
-            <label class="eq-field">
               <span>Reajuste Renda / Salário (% a.a.)</span>
               <input type="number" id="rwSalaryAdj" step="0.1" value="5.00" />
             </label>
@@ -557,7 +566,7 @@
               <input type="number" id="rwNominal" step="0.05" value="10.32" />
             </label>
             <label class="eq-field">
-              <span>Ano Inicial / Horizonte (anos)</span>
+              <span>Período projetado</span>
               <div class="sim-dual-input">
                 <div class="sim-dual-field">
                   <input type="number" id="rwStartYear" step="1" min="2000" max="2200" value="2027" aria-label="Ano inicial" />
@@ -573,7 +582,7 @@
 
           <label class="rw-checkbox-row">
             <input type="checkbox" id="rwIncludeReserve" />
-            <span>Incluir Reserva / Previdência no saldo inicial dos saques mensais (desmarcado = comparada apenas como cenário adicional)</span>
+            <span>Somar a reserva ao saldo que sustenta as retiradas (desmarcado: a reserva aparece só como cenário extra)</span>
           </label>
         </div>
       </section>
@@ -626,6 +635,10 @@
             <h2>Projeção Ano a Ano</h2>
             <p class="chart-sub" id="rwTableSub"></p>
           </div>
+          <div class="segmented" id="rwBasisSelector" role="group" aria-label="Base dos valores da tabela">
+            <button type="button" class="seg-btn active" data-basis="nominal">Nominal</button>
+            <button type="button" class="seg-btn" data-basis="real">Reais</button>
+          </div>
         </div>
         <div class="table-scroll">
           <table id="rwTable">
@@ -649,17 +662,33 @@
         </div>
       </section>
 
-      <footer class="footer">
+      <details class="method">
+      <summary>Metodologia e premissas</summary>
         <p>
           <strong>Metodologia:</strong> Simulação com capitalização composta mensal: taxas anuais nominais, IPCA e reajuste salarial são convertidas por <code>(1 + taxa)^(1/12) - 1</code>.
           A taxa real equivalente segue a equação de Fisher: <code>(1 + Nominal)/(1 + IPCA) - 1</code>.
           A renda perpétua real preserva o poder de compra do saldo inicial indefinidamente (sem consumir o principal real).
           Os valores digitados ficam salvos apenas no <code>localStorage</code> do seu navegador.
         </p>
-      </footer>
+      </details>
     </main>
+
+    <details class="glossary">
+      <summary>Glossário</summary>
+      <dl class="gloss-list">
+        <dt>CDI</dt><dd>Taxa de referência dos CDBs e fundos DI. Usada como rendimento do pós-fixado. No painel de premissas, é a Selic/CDI anual.</dd>
+        <dt>IPCA</dt><dd>Inflação oficial. Na premissa, é a variação acumulada dos últimos 12 meses.</dd>
+        <dt>Nominal</dt><dd>Rendimento antes de descontar a inflação.</dd>
+        <dt>Real</dt><dd>Ganho acima da inflação: (1 + nominal) ÷ (1 + IPCA) − 1.</dd>
+        <dt>Bruto e líquido</dt><dd>Bruto é o rendimento sem impostos e taxas. Líquido é o valor após IR e taxas (custódia ou administração).</dd>
+        <dt>Saldo real</dt><dd>Valor expresso em reais de hoje, já descontada a inflação acumulada.</dd>
+        <dt>Renda perpétua real</dt><dd>Retirada mensal que mantém o poder de compra do saldo sem consumi-lo.</dd>
+        <dt>Come-cotas</dt><dd>Antecipação semestral de 15% de IR em fundos DI, em maio e novembro.</dd>
+      </dl>
+    </details>
   </div>
 
+  <script src="core.js"></script>
   <script src="data.js"></script>
   <script src="app.js"></script>
   <script src="comparator.js"></script>

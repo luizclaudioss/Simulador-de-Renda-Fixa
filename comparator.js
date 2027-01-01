@@ -4,18 +4,7 @@
   const liveInit = window.LIVE_RATES || { cdi: 13.65, ipca12m: 4.63, source: "local" };
   let liveSource = liveInit.source || "local";
 
-  function escapeHtml(str) {
-    return String(str).replace(/[&<>"']/g, (ch) => {
-      switch (ch) {
-        case "&": return "&amp;";
-        case "<": return "&lt;";
-        case ">": return "&gt;";
-        case '"': return "&quot;";
-        case "'": return "&#39;";
-        default: return ch;
-      }
-    });
-  }
+  const escapeHtml = Core.escapeHtml;
 
   const eqState = {
     cdi: liveInit.cdi,
@@ -65,23 +54,9 @@
     return `${termVal} ${termVal === 1 ? "mês" : "meses"}`;
   }
 
-  function formatPct(val, decimals = 2) {
-    return (
-      val.toLocaleString("pt-BR", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }) + "%"
-    );
-  }
+  const formatPct = Core.formatPct;
 
-  function formatBRL(val) {
-    return val.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
+  const formatBRL = Core.formatBRL;
 
   function calcAnnualGross(type, rate, cdiPct, ipcaPct) {
     const cdi = cdiPct / 100;
@@ -149,8 +124,6 @@
   const eqTermUnitEl = document.getElementById("eqTermUnit");
   const compTermValEl = document.getElementById("compTermVal");
   const compTermUnitEl = document.getElementById("compTermUnit");
-  const compIpcaProjEl = document.getElementById("compIpcaProj");
-  const compCdiProjEl = document.getElementById("compCdiProj");
   const compLiveRatesEl = document.getElementById("compLiveRates");
   const eqGridEl = document.getElementById("eqGrid");
   const eqSubtitleEl = document.getElementById("eqSubtitle");
@@ -263,6 +236,13 @@
 
     const bestNet = evaluated.length ? evaluated[0].finalNet : 0;
 
+    const answerEl = document.getElementById("ansComparator");
+    if (answerEl) {
+      answerEl.textContent = evaluated.length
+        ? `Melhor resultado líquido no prazo: ${evaluated[0].name}, com ${formatBRL(bestNet)}.`
+        : "Adicione uma opção para comparar.";
+    }
+
     // Table
     const tbody = document.querySelector("#compTable tbody");
     tbody.innerHTML = evaluated
@@ -353,7 +333,16 @@
     compLiveRatesEl.textContent = `${prefix}: CDI ${formatPct(eqState.cdi)} • IPCA ${formatPct(eqState.ipca)}`;
   }
 
+  // Lê CDI e IPCA do painel de premissas (valem para todas as abas)
+  function syncPremises() {
+    const P = Core.getPremises();
+    eqState.cdi = compState.cdi = P.cdi;
+    eqState.ipca = compState.ipca = P.ipca;
+    liveSource = P.source;
+  }
+
   function renderAllComparator() {
+    syncPremises();
     updateLiveRatesBadge();
     renderEquivalence();
     renderComparisonOutputs();
@@ -488,60 +477,8 @@
       renderComparisonOutputs();
     });
 
-    let userEditedCompIpca = false;
-    let userEditedCompCdi = false;
-
-    if (compIpcaProjEl) {
-      compIpcaProjEl.value = compState.ipca.toFixed(2);
-      compIpcaProjEl.addEventListener("input", () => {
-        const v = parseFloat(compIpcaProjEl.value);
-        if (!Number.isFinite(v) || v <= -100) return;
-        userEditedCompIpca = true;
-        compState.ipca = v;
-        updateLiveRatesBadge();
-      renderEquivalence();
-      const panel = document.getElementById("tab-comparator");
-      if (panel && panel.classList.contains("active")) {
-        renderComparisonOutputs();
-      }
-      });
-    }
-
-    if (compCdiProjEl) {
-      compCdiProjEl.value = compState.cdi.toFixed(2);
-      compCdiProjEl.addEventListener("input", () => {
-        const v = parseFloat(compCdiProjEl.value);
-        if (!Number.isFinite(v) || v < 0) return;
-        userEditedCompCdi = true;
-        compState.cdi = v;
-        updateLiveRatesBadge();
-      renderEquivalence();
-      const panel = document.getElementById("tab-comparator");
-      if (panel && panel.classList.contains("active")) {
-        renderComparisonOutputs();
-      }
-      });
-    }
-
-    window.addEventListener("live-rates-updated", (e) => {
-      if (!e.detail) return;
-      if (e.detail.source) liveSource = e.detail.source;
-      if (Number.isFinite(e.detail.cdi)) eqState.cdi = e.detail.cdi;
-      if (Number.isFinite(e.detail.ipca12m)) eqState.ipca = e.detail.ipca12m;
-      if (!userEditedCompCdi && Number.isFinite(e.detail.cdi)) {
-        compState.cdi = e.detail.cdi;
-        if (compCdiProjEl) compCdiProjEl.value = compState.cdi.toFixed(2);
-      }
-      if (!userEditedCompIpca && Number.isFinite(e.detail.ipca12m)) {
-        compState.ipca = e.detail.ipca12m;
-        if (compIpcaProjEl) compIpcaProjEl.value = compState.ipca.toFixed(2);
-      }
-      updateLiveRatesBadge();
-      renderEquivalence();
-      const panel = document.getElementById("tab-comparator");
-      if (panel && panel.classList.contains("active")) {
-        renderComparisonOutputs();
-      }
+    window.addEventListener("premises-changed", () => {
+      renderAllComparator();
     });
 
     // Re-render comparator chart when theme changes (only when visible)

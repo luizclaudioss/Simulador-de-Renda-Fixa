@@ -13,6 +13,7 @@
     nominal: 10.32,
     maxYears: 60,
     view: "real", // real | nominal | flow
+    tableBasis: "nominal", // nominal | real (tabela Ano a Ano)
   };
 
   function loadState() {
@@ -31,6 +32,7 @@
           nominal: Number.isFinite(Number(saved.nominal)) ? Number(saved.nominal) : DEFAULTS.nominal,
           maxYears: Number.isFinite(Number(saved.maxYears)) ? Math.min(100, Math.max(10, Math.round(Number(saved.maxYears)))) : DEFAULTS.maxYears,
           view: ["real", "nominal", "flow"].includes(saved.view) ? saved.view : DEFAULTS.view,
+          tableBasis: ["nominal", "real"].includes(saved.tableBasis) ? saved.tableBasis : DEFAULTS.tableBasis,
         };
       }
     } catch (_) {}
@@ -51,29 +53,16 @@
         nominal: state.nominal,
         maxYears: state.maxYears,
         view: state.view,
+        tableBasis: state.tableBasis,
       }));
     } catch (_) {}
   }
 
   const state = { ...loadState(), chart: null };
 
-  function formatBRL(val, decimals = 2) {
-    return val.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
-  }
+  const formatBRL = Core.formatBRL;
 
-  function formatPct(val, decimals = 2) {
-    return (
-      val.toLocaleString("pt-BR", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }) + "%"
-    );
-  }
+  const formatPct = Core.formatPct;
 
   function formatDuration(months, maxYears, startYear) {
     if (months === null) {
@@ -201,12 +190,10 @@
   const expenseEl = document.getElementById("rwExpense");
   const salaryEl = document.getElementById("rwSalary");
   const netWithdrawDisplayEl = document.getElementById("rwNetWithdrawDisplay");
-  const ipcaEl = document.getElementById("rwIpca");
   const salaryAdjEl = document.getElementById("rwSalaryAdj");
   const nominalEl = document.getElementById("rwNominal");
   const maxYearsEl = document.getElementById("rwMaxYears");
   const realRateBadgeEl = document.getElementById("rwRealRateBadge");
-  const useBcbIpcaBtn = document.getElementById("rwUseBcbIpcaBtn");
   const resetBtn = document.getElementById("rwResetBtn");
   const kpiGridEl = document.getElementById("rwKpiGrid");
   const chartTitleEl = document.getElementById("rwChartTitle");
@@ -229,18 +216,22 @@
     startYearEl.value = state.startYear;
     expenseEl.value = state.expense;
     salaryEl.value = state.salary;
-    ipcaEl.value = state.ipca.toFixed(2);
     salaryAdjEl.value = state.salaryAdj.toFixed(2);
     nominalEl.value = state.nominal.toFixed(2);
     maxYearsEl.value = state.maxYears;
     document.querySelectorAll("#rwViewSelector .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.view === state.view);
     });
+    document.querySelectorAll("#rwBasisSelector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.basis === state.tableBasis);
+    });
   }
 
   function renderRunway() {
     if (!portfolioEl) return;
 
+    // IPCA vem do painel de premissas
+    state.ipca = Core.getPremises().ipca;
     const initialBalance = getActiveInitialBalance();
     const initialWithdraw = Math.max(0, state.expense - state.salary);
     const realPct = computeRealRate(state.nominal, state.ipca);
@@ -270,6 +261,17 @@
         : null;
 
     const dur = formatDuration(base.depletionMonths, state.maxYears, state.startYear);
+    {
+      const answerEl = document.getElementById("ansRunway");
+      if (answerEl) {
+        const durText = base.depletionMonths === null
+          ? `sustenta a renda por mais de ${state.maxYears} anos`
+          : `dura ${dur.short} (${dur.detail.toLowerCase()})`;
+        answerEl.textContent =
+          `Com ${formatBRL(initialBalance, 0)} e retirada líquida de ${formatBRL(initialWithdraw, 0)} por mês, ` +
+          `o patrimônio ${durText}.`;
+      }
+    }
     const lastRow = base.rows[base.rows.length - 1];
     const perpDiff = base.perpetualMonthly - initialWithdraw;
 
@@ -507,24 +509,57 @@
       },
     });
 
-    // Annual table
-    tableSubEl.textContent = `Projeção anual consolidada (${state.startYear}–${state.startYear + state.maxYears - 1}) • Inflação acumulada base ${state.startYear - 1}`;
-    tableBodyEl.innerHTML = base.rows
-      .map((r) => {
+    // Tabela anual: valores nominais do ano ou em reais de um ano-base (ano anterior ao início)
+    const refYear = state.startYear - 1;
+    const real = state.tableBasis === "real";
+    const rows = base.rows;
+    tableSubEl.textContent =
+      `Projeção anual (${state.startYear}–${state.startYear + state.maxYears - 1}) • ` +
+      (real ? `valores em reais de ${refYear}` : "valores nominais de cada ano");
+    document.querySelectorAll("#rwBasisSelector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.basis === state.tableBasis);
+      if (b.dataset.basis === "real") b.textContent = `Reais de ${refYear}`;
+    });
+
+    const headers = ["Ano", "Saldo inicial", "Gasto/mês", "Renda/mês", "Saque/mês", "Saque anual", "Rendimento", "Saldo final", "Inflação acumulada", "Status"];
+    document.querySelector("#rwTable thead tr").innerHTML = headers.map((h) => `<th>${h}</th>`).join("");
+
+    tableBodyEl.innerHTML = rows
+      .map((r, i) => {
+        // Saldo inicial do ano = saldo final do ano anterior, com a inflação do fim do ano anterior
+        const prevFactor = i === 0 ? 1 : rows[i - 1].inflFactor;
+        const v = real
+          ? {
+              startBal: r.startBal / prevFactor,
+              exp: r.expenseMonthly / r.inflFactor,
+              sal: r.salaryMonthly / r.inflFactor,
+              wm: r.withdrawMonthly / r.inflFactor,
+              wa: r.withdrawAnnualReal,
+              ya: r.yieldAnnualReal,
+              end: r.endBalReal,
+            }
+          : {
+              startBal: r.startBal,
+              exp: r.expenseMonthly,
+              sal: r.salaryMonthly,
+              wm: r.withdrawMonthly,
+              wa: r.withdrawAnnual,
+              ya: r.yieldAnnual,
+              end: r.endBalNominal,
+            };
         const statusCls = r.active ? "rw-status-active" : "rw-status-depleted";
         const statusTxt = r.active ? "Ativo" : "Esgotado";
         return `
           <tr class="${r.active ? "" : "rw-depleted-row"}">
             <td>${r.year}</td>
-            <td>${formatBRL(r.startBal, 0)}</td>
-            <td>${formatBRL(r.expenseMonthly, 0)}</td>
-            <td>${formatBRL(r.salaryMonthly, 0)}</td>
-            <td>${formatBRL(r.withdrawMonthly, 0)}</td>
-            <td>${formatBRL(r.withdrawAnnual, 0)}</td>
-            <td>${formatBRL(r.yieldAnnual, 0)}</td>
-            <td>${formatBRL(r.endBalNominal, 0)}</td>
+            <td>${formatBRL(v.startBal, 0)}</td>
+            <td>${formatBRL(v.exp, 0)}</td>
+            <td>${formatBRL(v.sal, 0)}</td>
+            <td>${formatBRL(v.wm, 0)}</td>
+            <td>${formatBRL(v.wa, 0)}</td>
+            <td>${formatBRL(v.ya, 0)}</td>
+            <td class="${r.active ? "" : "rw-muted-cell"}">${formatBRL(v.end, 0)}</td>
             <td>${r.inflFactor.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>
-            <td class="${r.active ? "" : "rw-muted-cell"}">${formatBRL(r.endBalReal, 0)}</td>
             <td><span class="rw-status-badge ${statusCls}">${statusTxt}</span></td>
           </tr>
         `;
@@ -551,7 +586,6 @@
     bindNum(startYearEl, "startYear", 2000, 2200, true);
     bindNum(expenseEl, "expense", 0);
     bindNum(salaryEl, "salary", 0);
-    bindNum(ipcaEl, "ipca", -50, 200);
     bindNum(salaryAdjEl, "salaryAdj", -50, 200);
     bindNum(nominalEl, "nominal", -50, 200);
     bindNum(maxYearsEl, "maxYears", 10, 100, true);
@@ -572,14 +606,12 @@
       });
     });
 
-    useBcbIpcaBtn.addEventListener("click", () => {
-      const live = window.LIVE_RATES;
-      if (live && Number.isFinite(live.ipca12m)) {
-        state.ipca = live.ipca12m;
-        ipcaEl.value = state.ipca.toFixed(2);
+    document.querySelectorAll("#rwBasisSelector .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.tableBasis = btn.dataset.basis;
         saveState();
         renderRunway();
-      }
+      });
     });
 
     resetBtn.addEventListener("click", () => {
@@ -601,6 +633,11 @@
         }
       });
     }
+
+    window.addEventListener("premises-changed", () => {
+      const panel = document.getElementById("tab-runway");
+      if (panel && panel.classList.contains("active")) renderRunway();
+    });
 
     window.addEventListener("tabchanged", (e) => {
       if (e.detail === "runway") renderRunway();

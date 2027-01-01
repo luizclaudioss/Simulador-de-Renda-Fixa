@@ -20,30 +20,11 @@
 
   const simState = { ...DEFAULTS, chart: null };
 
-  function getIrByDays(days) {
-    if (days <= 180) return 0.225;
-    if (days <= 360) return 0.20;
-    if (days <= 720) return 0.175;
-    return 0.15;
-  }
+  const getIrByDays = Core.getIrByDays;
 
-  function formatBRL(val) {
-    return val.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
+  const formatBRL = Core.formatBRL;
 
-  function formatPct(val, decimals = 2) {
-    return (
-      val.toLocaleString("pt-BR", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      }) + "%"
-    );
-  }
+  const formatPct = Core.formatPct;
 
   function formatDateBR(date) {
     return date.toLocaleDateString("pt-BR");
@@ -69,8 +50,6 @@
   const bondRateEl = document.getElementById("simBondRate");
   const bondRateLabelEl = document.getElementById("simBondRateLabel");
   const custodyEl = document.getElementById("simCustody");
-  const expIpcaEl = document.getElementById("simExpIpca");
-  const expSelicEl = document.getElementById("simExpSelic");
   const cdbPctEl = document.getElementById("simCdbPct");
   const lciPctEl = document.getElementById("simLciPct");
   const fundPctEl = document.getElementById("simFundPct");
@@ -298,6 +277,10 @@
   }
 
   function renderSimulator() {
+    // CDI e IPCA vêm do painel de premissas
+    const P = Core.getPremises();
+    simState.expIpca = P.ipca;
+    simState.expSelic = P.cdi;
     const { startDate, endDate, totalDays } = getDates();
     const bondGross = getBondAnnualGross();
     const bondFee = simState.custody / 100;
@@ -456,6 +439,15 @@
 
     // Chart
     chartSubEl.textContent = `${formatDateBR(startDate)} até ${formatDateBR(endDate)} (${totalDays} dias corridos • ${yearsStr} anos)`;
+    {
+      const best = [...results].sort((x, y) => y.totalNet - x.totalNet)[0];
+      const answerEl = document.getElementById("ansSimulator");
+      if (answerEl && best) {
+        answerEl.textContent =
+          `Até ${formatDateBR(endDate)}, a alternativa com melhor resultado líquido é ${best.name}: ` +
+          `${formatBRL(best.totalNet)}.`;
+      }
+    }
     tableSubEl.textContent = `Comparação líquida na data de resgate ${formatDateBR(endDate)} (${totalDays} dias)`;
 
     const timelines = results;
@@ -577,28 +569,9 @@
     monthlyEl.value = simState.monthly;
     targetNetEl.value = simState.targetNet;
     goalMonthlyEl.value = simState.goalMonthly;
-    expIpcaEl.value = simState.expIpca.toFixed(2);
-    expSelicEl.value = simState.expSelic.toFixed(2);
-
-    let userEditedExpIpca = false;
-    let userEditedExpSelic = false;
-    expIpcaEl.addEventListener("input", () => { userEditedExpIpca = true; });
-    expSelicEl.addEventListener("input", () => { userEditedExpSelic = true; });
-
-    window.addEventListener("live-rates-updated", (e) => {
-      if (!e.detail) return;
-      if (!userEditedExpIpca && Number.isFinite(e.detail.ipca12m)) {
-        simState.expIpca = e.detail.ipca12m;
-        expIpcaEl.value = simState.expIpca.toFixed(2);
-      }
-      if (!userEditedExpSelic && Number.isFinite(e.detail.cdi)) {
-        simState.expSelic = e.detail.cdi;
-        expSelicEl.value = simState.expSelic.toFixed(2);
-      }
+    window.addEventListener("premises-changed", () => {
       const panel = document.getElementById("tab-simulator");
-      if (panel && panel.classList.contains("active")) {
-        renderSimulator();
-      }
+      if (panel && panel.classList.contains("active")) renderSimulator();
     });
 
     document.querySelectorAll("#simModeSelector .seg-btn").forEach((btn) => {
@@ -643,8 +616,6 @@
     bindNum(goalMonthlyEl, "goalMonthly", 0);
     bindNum(bondRateEl, "bondRate", -50);
     bindNum(custodyEl, "custody", 0);
-    bindNum(expIpcaEl, "expIpca", -50);
-    bindNum(expSelicEl, "expSelic", 0);
     bindNum(cdbPctEl, "cdbPct", 0);
     bindNum(lciPctEl, "lciPct", 0);
     bindNum(fundPctEl, "fundPct", 0);
@@ -659,8 +630,6 @@
         expIpca: Number.isFinite(latestRates.ipca12m) ? latestRates.ipca12m : DEFAULTS.expIpca,
         expSelic: Number.isFinite(latestRates.cdi) ? latestRates.cdi : DEFAULTS.expSelic,
       });
-      userEditedExpIpca = false;
-      userEditedExpSelic = false;
       document.querySelectorAll("#simModeSelector .seg-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.mode === simState.mode);
       });
@@ -671,8 +640,6 @@
       bondTypeEl.value = simState.bondType;
       bondRateEl.value = simState.bondRate.toFixed(2);
       custodyEl.value = simState.custody.toFixed(2);
-      expIpcaEl.value = simState.expIpca.toFixed(2);
-      expSelicEl.value = simState.expSelic.toFixed(2);
       cdbPctEl.value = simState.cdbPct;
       lciPctEl.value = simState.lciPct;
       fundPctEl.value = simState.fundPct;
