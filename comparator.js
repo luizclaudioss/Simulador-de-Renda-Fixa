@@ -3,6 +3,7 @@
 
   const liveInit = window.LIVE_RATES || { cdi: 13.65, ipca12m: 4.63, source: "local" };
   let liveSource = liveInit.source || "local";
+  let premisesOverridden = false;
 
   const escapeHtml = Core.escapeHtml;
 
@@ -329,7 +330,13 @@
 
   function updateLiveRatesBadge() {
     if (!compLiveRatesEl) return;
-    const prefix = liveSource === "live" ? "BCB ao vivo" : liveSource === "offline" ? "Base local (offline)" : "Taxa ref.";
+    const prefix = premisesOverridden
+      ? "Premissa ajustada"
+      : liveSource === "live"
+      ? "BCB ao vivo"
+      : liveSource === "offline"
+      ? "Base local (offline)"
+      : "Taxa ref.";
     compLiveRatesEl.textContent = `${prefix}: CDI ${formatPct(eqState.cdi)} • IPCA ${formatPct(eqState.ipca)}`;
   }
 
@@ -339,13 +346,17 @@
     eqState.cdi = compState.cdi = P.cdi;
     eqState.ipca = compState.ipca = P.ipca;
     liveSource = P.source;
+    premisesOverridden = Boolean(P.cdiOverridden || P.ipcaOverridden);
   }
 
   function renderAllComparator() {
     syncPremises();
     updateLiveRatesBadge();
     renderEquivalence();
-    renderComparisonOutputs();
+    const panel = document.getElementById("tab-comparator");
+    if (panel && panel.classList.contains("active")) {
+      renderComparisonOutputs();
+    }
   }
 
   function switchTab(tabName) {
@@ -380,12 +391,7 @@
         const v = parseFloat(amountEl.value);
         if (!Number.isFinite(v) || v <= 0) return;
         compState.amount = v;
-        updateLiveRatesBadge();
-      renderEquivalence();
-      const panel = document.getElementById("tab-comparator");
-      if (panel && panel.classList.contains("active")) {
-        renderComparisonOutputs();
-      }
+        renderAllComparator();
       });
     }
 

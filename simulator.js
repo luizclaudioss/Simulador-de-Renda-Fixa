@@ -1,13 +1,9 @@
 (() => {
-  const liveInit = window.LIVE_RATES || { cdi: 13.65, ipca12m: 4.63 };
-
   const DEFAULTS = {
     mode: "invest", // invest | goal
     bondType: "ipca", // ipca | pre | selic
     bondRate: 7.0,
     custody: 0.2,
-    expIpca: liveInit.ipca12m,
-    expSelic: liveInit.cdi,
     cdbPct: 100,
     lciPct: 90,
     fundPct: 98,
@@ -18,7 +14,7 @@
     goalMonthly: 0,
   };
 
-  const simState = { ...DEFAULTS, chart: null };
+  const simState = { ...DEFAULTS, expIpca: 0, expSelic: 0, chart: null };
 
   const getIrByDays = Core.getIrByDays;
 
@@ -625,11 +621,7 @@
     endDateEl.addEventListener("change", renderSimulator);
 
     resetBtn.addEventListener("click", () => {
-      const latestRates = window.LIVE_RATES || { cdi: DEFAULTS.expSelic, ipca12m: DEFAULTS.expIpca };
-      Object.assign(simState, DEFAULTS, {
-        expIpca: Number.isFinite(latestRates.ipca12m) ? latestRates.ipca12m : DEFAULTS.expIpca,
-        expSelic: Number.isFinite(latestRates.cdi) ? latestRates.cdi : DEFAULTS.expSelic,
-      });
+      Object.assign(simState, DEFAULTS);
       document.querySelectorAll("#simModeSelector .seg-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.mode === simState.mode);
       });
@@ -678,7 +670,8 @@
     }
 
     updateBondRateLabel();
-    renderSimulator();
+    const panel = document.getElementById("tab-simulator");
+    if (panel && panel.classList.contains("active")) renderSimulator();
   }
 
   initSimulator();
