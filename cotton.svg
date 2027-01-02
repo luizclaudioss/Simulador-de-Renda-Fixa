@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360">
+  <filter id="cotton" x="0%" y="0%" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="2" seed="3" stitchTiles="stitch" result="cloud"/>
+    <feColorMatrix in="cloud" type="matrix" values="0 0 0 0 0.72  0 0 0 0 0.65  0 0 0 0 0.56  0 0 0 0.045 0" result="cloudTint"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.92" numOctaves="2" seed="9" stitchTiles="stitch" result="grain"/>
+    <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0.42  0 0 0 0 0.35  0 0 0 0 0.28  0 0 0 0.04 0" result="grainTint"/>
+    <feBlend in="cloudTint" in2="grainTint" mode="normal"/>
+  </filter>
+  <rect width="360" height="360" filter="url(#cotton)"/>
+  <g stroke="rgba(120, 98, 76, 0.035)" stroke-width="0.6" stroke-linecap="round">
+    <line x1="18" y1="42" x2="29" y2="44"/><line x1="142" y1="18" x2="151" y2="14"/>
+    <line x1="274" y1="68" x2="285" y2="71"/><line x1="64" y1="138" x2="73" y2="132"/>
+    <line x1="205" y1="172" x2="218" y2="174"/><line x1="312" y1="210" x2="321" y2="205"/>
+    <line x1="92" y1="278" x2="104" y2="281"/><line x1="234" y1="308" x2="245" y2="303"/>
+  </g>
+</svg>

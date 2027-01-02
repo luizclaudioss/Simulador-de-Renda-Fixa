@@ -1,21 +1,22 @@
 (() => {
   let DATA = Array.isArray(window.HISTORICAL_DATA) ? [...window.HISTORICAL_DATA] : [];
 
-  const RATE_PALETTE = [
-    "#635bff",
-    "#d97706",
-    "#09825d",
-    "#e11d48",
-    "#7c3aed",
-    "#0d9488",
-    "#ea580c",
-    "#4f46e5",
+  const DEFAULT_CUSTOM_RATES = [
+    { id: "r1", kind: "ipca", rate: 6.0, colorIdx: 0, visible: true },
+    { id: "r2", kind: "pre", rate: 10.0, colorIdx: 2, visible: true },
   ];
 
-  const DEFAULT_CUSTOM_RATES = [
-    { id: "r1", kind: "ipca", rate: 6.0, color: "#635bff", visible: true },
-    { id: "r2", kind: "pre", rate: 10.0, color: "#d97706", visible: true },
-  ];
+  function getPalette() {
+    return window.Core && typeof window.Core.getSeriesColors === "function"
+      ? window.Core.getSeriesColors()
+      : ["#c95335", "#2b734e", "#2f647d", "#9c6215", "#b02a2a", "#654991", "#26726e", "#524740"];
+  }
+
+  function resolveRateColor(cr, idx) {
+    const palette = getPalette();
+    const colorIdx = Number.isInteger(cr?.colorIdx) ? cr.colorIdx : idx;
+    return palette[colorIdx % palette.length];
+  }
 
   const STORAGE_KEY = "cdi_ipca_dynamic_rates_v3";
 
@@ -27,7 +28,7 @@
           id: item.id || `r_${Date.now()}_${idx}`,
           kind: item.kind === "pre" ? "pre" : "ipca",
           rate: Number.isFinite(Number(item.rate)) ? Number(item.rate) : 7.0,
-          color: item.color || RATE_PALETTE[idx % RATE_PALETTE.length],
+          colorIdx: Number.isInteger(item.colorIdx) ? item.colorIdx : idx,
           visible: item.visible !== false,
         }));
       }
@@ -55,7 +56,7 @@
     {
       id: "cdi",
       label: "CDI",
-      color: "#0284c7",
+      colorKey: "info",
       visible: true,
       isBenchmark: false,
       monthlyFactor: (row) => 1 + row.cdi / 100,
@@ -63,7 +64,7 @@
     {
       id: "ipca",
       label: "IPCA (Inflação)",
-      color: "#94a3b8",
+      colorKey: "neutralLine",
       visible: false,
       isBenchmark: true,
       dashed: true,
@@ -72,13 +73,14 @@
   ];
 
   function getSeriesConfig() {
-    const customSeries = customRates.map((cr) => ({
+    const theme = window.Core.getThemeColors();
+    const customSeries = customRates.map((cr, idx) => ({
       id: cr.id,
       label:
         cr.kind === "pre"
           ? `Pré ${formatRateLabel(cr.rate)}%`
           : `IPCA+${formatRateLabel(cr.rate)}%`,
-      color: cr.color,
+      color: resolveRateColor(cr, idx),
       visible: cr.visible,
       isBenchmark: false,
       customRef: cr,
@@ -87,10 +89,15 @@
           ? () => Math.pow(1 + cr.rate / 100, 1 / 12)
           : (row) => (1 + row.ipca / 100) * Math.pow(1 + cr.rate / 100, 1 / 12),
     }));
-    return [...customSeries, ...FIXED_BENCHMARKS];
+    const resolvedBenchmarks = FIXED_BENCHMARKS.map((b) => ({
+      ...b,
+      color: theme[b.colorKey] || theme.info,
+    }));
+    return [...customSeries, ...resolvedBenchmarks];
   }
 
   const AMOUNT_STORAGE_KEY = "cdi_ipca_initial_amount_v1";
+  const HIST_UI_STORAGE_KEY = "cdi_ipca_history_ui_v1";
 
   function loadInitialAmount() {
     try {
@@ -100,8 +107,32 @@
     return 1000;
   }
 
+  function loadHistoryUi() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HIST_UI_STORAGE_KEY) || "null");
+      if (saved && typeof saved === "object") {
+        return {
+          metric: ["pct", "brl", "real", "rolling12"].includes(saved.metric) ? saved.metric : "pct",
+          periodMonths: Number.isFinite(Number(saved.periodMonths)) ? Number(saved.periodMonths) : 9999,
+        };
+      }
+    } catch (_) {}
+    return { metric: "pct", periodMonths: 9999 };
+  }
+
+  const savedHistUi = loadHistoryUi();
+  function saveHistoryUi() {
+    try {
+      localStorage.setItem(HIST_UI_STORAGE_KEY, JSON.stringify({
+        metric: state.metric,
+        periodMonths: state.periodMonths,
+      }));
+    } catch (_) {}
+  }
+
   const state = {
-    metric: "pct", // pct | brl | real | rolling12
+    metric: savedHistUi.metric, // pct | brl | real | rolling12
+    periodMonths: savedHistUi.periodMonths,
     initialAmount: loadInitialAmount(),
     startIdx: 0,
     endIdx: Math.max(0, DATA.length - 1),
@@ -160,7 +191,8 @@
   const dpEndMonthsEl = document.getElementById("dpEndMonths");
   const dpSummaryEl = document.getElementById("dpSummary");
   const dpDoneBtn = document.getElementById("dpDoneBtn");
-  const seriesPillsEl = document.getElementById("seriesPills");
+  const seriesManagerEl = document.getElementById("seriesManager");
+  const histResultsSummaryEl = document.getElementById("histResultsSummary");
   const kpiGridEl = document.getElementById("kpiGrid");
   const chartTitleEl = document.getElementById("chartTitle");
   const chartSubtitleEl = document.getElementById("chartSubtitle");
@@ -198,11 +230,11 @@
     }
   }
 
-  const ratesInputsEl = document.getElementById("ratesInputs");
   const addIpcaBtn = document.getElementById("addIpcaBtn");
   const addPreBtn = document.getElementById("addPreBtn");
   const resetRatesBtn = document.getElementById("resetRatesBtn");
   const initialAmountEl = document.getElementById("initialAmount");
+  let initialAmountCtl = null;
 
   const dpView = {
     startYear: DATA.length ? parseInt(DATA[0].m.slice(0, 4), 10) : 2000,
@@ -319,12 +351,27 @@
     updateHeaderSubtitle();
   }
 
-  function updateHeaderSubtitle() {
-    if (!DATA.length || !headerSubtitleEl) return;
-    const first = formatMonthLabel(DATA[0].m);
-    const last = formatMonthLabel(DATA[DATA.length - 1].m);
-    headerSubtitleEl.innerHTML = `Série histórica mensal de <strong>CDI</strong>, <strong>IPCA+</strong> e <strong>Prefixado</strong> (${first} – ${last} • ${DATA.length} meses)`;
+  function updateHeaderSubtitleForTab(tabName) {
+    if (!headerSubtitleEl) return;
+    const active = tabName || (document.querySelector(".tab-btn.active")?.dataset.tab || "history");
+    if (active === "comparator") {
+      headerSubtitleEl.textContent = "Conversor de equivalência líquida de IR e comparador lado a lado de ofertas";
+    } else if (active === "simulator") {
+      headerSubtitleEl.textContent = "Projeção líquida até a data de resgate com IR regressivo, taxa B3 e come-cotas";
+    } else if (active === "runway") {
+      headerSubtitleEl.textContent = "Simulador de duração do patrimônio, renda perpétua real e retiradas mensais";
+    } else if (DATA.length) {
+      const first = formatMonthLabel(DATA[0].m);
+      const last = formatMonthLabel(DATA[DATA.length - 1].m);
+      headerSubtitleEl.innerHTML = `Série histórica mensal bruta de <strong>CDI</strong>, <strong>IPCA+</strong> e <strong>Prefixado</strong> (${first} – ${last} • ${DATA.length} meses)`;
+    }
   }
+
+  function updateHeaderSubtitle() {
+    updateHeaderSubtitleForTab();
+  }
+
+  window.updateHeaderSubtitleForTab = updateHeaderSubtitleForTab;
 
   function closeDatePopover() {
     datePopoverEl.classList.remove("open");
@@ -379,11 +426,32 @@
 
     const metricSelectEl = document.getElementById("metricSelect");
 
+    // Restaura visualização e atalho de período salvos
+    document.querySelectorAll("#metricSelector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.metric === state.metric);
+    });
+    Core.syncSegmentedAria("#metricSelector");
+    if (metricSelectEl) metricSelectEl.value = state.metric;
+
+    document.querySelectorAll("#periodSelector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", parseInt(b.dataset.months, 10) === state.periodMonths);
+    });
+    Core.syncSegmentedAria("#periodSelector");
+    if (DATA.length) {
+      state.endIdx = DATA.length - 1;
+      state.startIdx = Math.max(0, DATA.length - state.periodMonths);
+      syncPopoverYearsToSelection();
+      updateDateTriggerLabel();
+      renderDatePopover();
+    }
+
     document.querySelectorAll("#metricSelector .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("#metricSelector .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.metric = btn.dataset.metric;
+        saveHistoryUi();
+        Core.syncSegmentedAria("#metricSelector");
         if (metricSelectEl) metricSelectEl.value = state.metric;
         render();
       });
@@ -393,9 +461,11 @@
       metricSelectEl.value = state.metric;
       metricSelectEl.addEventListener("change", () => {
         state.metric = metricSelectEl.value;
+        saveHistoryUi();
         document.querySelectorAll("#metricSelector .seg-btn").forEach((b) => {
           b.classList.toggle("active", b.dataset.metric === state.metric);
         });
+        Core.syncSegmentedAria("#metricSelector");
         render();
       });
     }
@@ -405,6 +475,9 @@
         document.querySelectorAll("#periodSelector .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         const months = parseInt(btn.dataset.months, 10);
+        state.periodMonths = months;
+        saveHistoryUi();
+        Core.syncSegmentedAria("#periodSelector");
         state.endIdx = DATA.length - 1;
         state.startIdx = Math.max(0, DATA.length - months);
         syncPopoverYearsToSelection();
@@ -422,6 +495,7 @@
         localStorage.setItem(THEME_STORAGE_KEY, next);
       } catch (_) {}
       applyTheme(next);
+      renderSeriesManager();
       renderChart();
     });
 
@@ -451,12 +525,12 @@
   window.exportChartAsPng = function exportChartAsPng(canvasId, title, subtitle, filename, legendItems = []) {
     const src = document.getElementById(canvasId);
     if (!src) return;
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const bg = isDark ? "#111927" : "#ffffff";
-    const titleColor = isDark ? "#f1f5f9" : "#0a2540";
-    const subColor = isDark ? "#8b9bb4" : "#697386";
-    const chipBg = isDark ? "#172133" : "#f7fafc";
-    const chipBorder = isDark ? "#232f45" : "#e3e8ee";
+    const theme = window.Core.getThemeColors();
+    const bg = theme.surface;
+    const titleColor = theme.text;
+    const subColor = theme.textMuted;
+    const chipBg = theme.surface2;
+    const chipBorder = theme.border;
 
     const dpr = window.devicePixelRatio || 1;
     const padX = 28;
@@ -487,12 +561,13 @@
     const measureCanvas = document.createElement("canvas");
     const mCtx = measureCanvas.getContext("2d");
 
-    mCtx.font = "600 17px Inter, -apple-system, sans-serif";
+    const fontFamily = theme.fontFamily;
+    mCtx.font = `600 17px ${fontFamily}`;
     const titleLines = wrapLines(mCtx, title, maxRowW);
-    mCtx.font = "400 13px Inter, -apple-system, sans-serif";
+    mCtx.font = `400 13px ${fontFamily}`;
     const subLines = wrapLines(mCtx, subtitle, maxRowW);
 
-    mCtx.font = "600 11.5px Inter, -apple-system, sans-serif";
+    mCtx.font = `600 11.5px ${fontFamily}`;
     const wrappedChips = [];
     let rowX = 0;
     let rowIdx = 0;
@@ -533,18 +608,18 @@
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.fillStyle = titleColor;
-    ctx.font = "600 17px Inter, -apple-system, sans-serif";
+    ctx.font = `600 17px ${fontFamily}`;
     titleLines.forEach((line, idx) => {
       ctx.fillText(line, logicalPadX, titleStartY + idx * titleLineH);
     });
     ctx.fillStyle = subColor;
-    ctx.font = "400 13px Inter, -apple-system, sans-serif";
+    ctx.font = `400 13px ${fontFamily}`;
     subLines.forEach((line, idx) => {
       ctx.fillText(line, logicalPadX, subStartY + idx * subLineH);
     });
 
     if (wrappedChips.length) {
-      ctx.font = "600 11.5px Inter, -apple-system, sans-serif";
+      ctx.font = `600 11.5px ${fontFamily}`;
       for (const chip of wrappedChips) {
         const cx = logicalPadX + chip.x;
         const cy = baseY + chip.row * (chipH + chipGapY);
@@ -575,145 +650,188 @@
     link.click();
   };
 
-  function renderRateInputs() {
-    ratesInputsEl.innerHTML = "";
-    customRates.forEach((cr) => {
+  function toggleSeriesById(seriesId) {
+    const cr = customRates.find((r) => r.id === seriesId);
+    if (cr) {
+      cr.visible = !cr.visible;
+      saveCustomRates();
+    } else {
+      const fixed = FIXED_BENCHMARKS.find((b) => b.id === seriesId);
+      if (fixed) fixed.visible = !fixed.visible;
+    }
+    renderSeriesManager();
+    render();
+  }
+
+  function renderSeriesManager() {
+    if (!seriesManagerEl) return;
+    seriesManagerEl.innerHTML = "";
+
+    customRates.forEach((cr, idx) => {
       const wrapper = document.createElement("div");
-      wrapper.className = "rate-field";
-      wrapper.style.setProperty("--rate-color", cr.color);
-      wrapper.innerHTML = `
-        <span>${cr.kind === "pre" ? "Pré" : "IPCA +"}</span>
-        <input type="number" step="0.01" min="-50" max="200" value="${Number(cr.rate).toFixed(2)}" aria-label="${cr.kind === "pre" ? "Taxa Pré" : "Taxa IPCA+"}" />
-        <span class="unit">%</span>
-        <button type="button" class="rate-remove-btn" title="Remover taxa" aria-label="Remover taxa">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
-        </button>
-      `;
+      wrapper.className = `series-edit-chip${cr.visible ? "" : " is-hidden"}`;
+      wrapper.style.setProperty("--series-color", resolveRateColor(cr, idx));
 
-      const input = wrapper.querySelector("input");
-      input.addEventListener("input", () => {
-        const parsed = parseFloat(input.value);
-        if (!Number.isFinite(parsed) || parsed <= -100) {
-          input.setAttribute("aria-invalid", "true");
-          return;
-        }
-        input.removeAttribute("aria-invalid");
-        cr.rate = parsed;
-        saveCustomRates();
-        rebuildFullIndex();
-        initSeriesPills();
-        renderAnnualTable();
-        render();
-      });
+      const dotBtn = document.createElement("button");
+      dotBtn.type = "button";
+      dotBtn.className = "series-toggle-dot";
+      dotBtn.setAttribute("aria-pressed", cr.visible ? "true" : "false");
+      dotBtn.title = cr.visible ? "Ocultar série no gráfico" : "Mostrar série no gráfico";
+      dotBtn.setAttribute(
+        "aria-label",
+        `${cr.visible ? "Ocultar" : "Mostrar"} ${cr.kind === "pre" ? "Pré" : "IPCA+"} ${formatRateLabel(cr.rate)}%`
+      );
+      dotBtn.addEventListener("click", () => toggleSeriesById(cr.id));
 
-      input.addEventListener("blur", () => {
-        input.removeAttribute("aria-invalid");
-        input.value = Number(cr.rate).toFixed(2);
-      });
+      const prefixSpan = document.createElement("span");
+      prefixSpan.className = "chip-prefix";
+      prefixSpan.textContent = cr.kind === "pre" ? "Pré" : "IPCA +";
 
-      const removeBtn = wrapper.querySelector(".rate-remove-btn");
+      const input = document.createElement("input");
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.dataset.step = "0.25";
+      input.setAttribute("aria-label", cr.kind === "pre" ? "Taxa Pré (% a.a.)" : "Taxa IPCA+ (% a.a.)");
+
+      const unitSpan = document.createElement("span");
+      unitSpan.className = "chip-unit";
+      unitSpan.textContent = "%";
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "rate-remove-btn";
+      removeBtn.title = "Remover série";
+      removeBtn.setAttribute("aria-label", "Remover série");
+      removeBtn.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
       removeBtn.addEventListener("click", () => {
         customRates = customRates.filter((item) => item.id !== cr.id);
         saveCustomRates();
         rebuildFullIndex();
-        renderRateInputs();
-        initSeriesPills();
+        renderSeriesManager();
         renderAnnualTable();
         render();
       });
 
-      ratesInputsEl.appendChild(wrapper);
+      wrapper.appendChild(dotBtn);
+      wrapper.appendChild(prefixSpan);
+      wrapper.appendChild(input);
+      wrapper.appendChild(unitSpan);
+      wrapper.appendChild(removeBtn);
+      seriesManagerEl.appendChild(wrapper);
+
+      Core.bindFormattedInput(input, {
+        get: () => cr.rate,
+        set: (parsed) => {
+          cr.rate = parsed;
+          saveCustomRates();
+          rebuildFullIndex();
+          renderAnnualTable();
+          render();
+        },
+        kind: "rate",
+        decimals: 2,
+        min: -50,
+        max: 200,
+        step: 0.25,
+        clampOnBlur: true,
+      });
+
+      input.addEventListener("input", () => {
+        wrapper.classList.toggle("is-invalid", input.getAttribute("aria-invalid") === "true");
+      });
+      input.addEventListener("blur", () => {
+        wrapper.classList.remove("is-invalid");
+      });
+    });
+
+    const theme = window.Core.getThemeColors();
+    FIXED_BENCHMARKS.forEach((b) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `series-pill${b.visible ? " active" : ""}`;
+      btn.setAttribute("aria-pressed", b.visible ? "true" : "false");
+      btn.style.setProperty("--pill-color", theme[b.colorKey] || theme.info);
+      btn.innerHTML = `<span class="pill-dot" aria-hidden="true"></span><span>${b.label}</span>`;
+      btn.addEventListener("click", () => toggleSeriesById(b.id));
+      seriesManagerEl.appendChild(btn);
     });
   }
 
   function addCustomRate(kind) {
-    const usedColors = new Set(customRates.map((r) => r.color));
-    const nextColor =
-      RATE_PALETTE.find((c) => !usedColors.has(c)) ||
-      RATE_PALETTE[customRates.length % RATE_PALETTE.length];
+    const palette = getPalette();
+    const usedIndices = new Set(customRates.map((r, i) => (Number.isInteger(r.colorIdx) ? r.colorIdx : i) % palette.length));
+    let nextColorIdx = customRates.length % palette.length;
+    for (let i = 0; i < palette.length; i++) {
+      if (!usedIndices.has(i)) {
+        nextColorIdx = i;
+        break;
+      }
+    }
     const defaultVal = kind === "pre" ? 13.5 : 6.0;
     customRates.push({
       id: `r_${Date.now()}_${nextRateSeq++}`,
       kind,
       rate: defaultVal,
-      color: nextColor,
+      colorIdx: nextColorIdx,
       visible: true,
     });
     saveCustomRates();
     rebuildFullIndex();
-    renderRateInputs();
-    initSeriesPills();
+    renderSeriesManager();
     renderAnnualTable();
     render();
   }
 
   function initRateInputs() {
-    renderRateInputs();
+    renderSeriesManager();
 
     addIpcaBtn.addEventListener("click", () => addCustomRate("ipca"));
     addPreBtn.addEventListener("click", () => addCustomRate("pre"));
 
     resetRatesBtn.addEventListener("click", () => {
-      initialAmountEl.removeAttribute("aria-invalid");
       customRates = DEFAULT_CUSTOM_RATES.map((r) => ({ ...r }));
+      FIXED_BENCHMARKS[0].visible = true;
+      FIXED_BENCHMARKS[1].visible = false;
+      state.initialAmount = 1000;
+      try {
+        localStorage.setItem(AMOUNT_STORAGE_KEY, "1000");
+      } catch (_) {}
+      if (initialAmountCtl) initialAmountCtl.setValue(1000);
       saveCustomRates();
       rebuildFullIndex();
-      renderRateInputs();
-      initSeriesPills();
+      renderSeriesManager();
       renderAnnualTable();
       render();
     });
 
-    initialAmountEl.value = state.initialAmount;
-    initialAmountEl.addEventListener("input", () => {
-      const parsed = parseFloat(initialAmountEl.value);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        initialAmountEl.setAttribute("aria-invalid", "true");
-        return;
-      }
-      initialAmountEl.removeAttribute("aria-invalid");
-      state.initialAmount = parsed;
-      try {
-        localStorage.setItem(AMOUNT_STORAGE_KEY, String(parsed));
-      } catch (_) {}
-      render();
-    });
-    initialAmountEl.addEventListener("blur", () => {
-      initialAmountEl.removeAttribute("aria-invalid");
-      initialAmountEl.value = state.initialAmount;
+    initialAmountCtl = Core.bindFormattedInput(initialAmountEl, {
+      get: () => state.initialAmount,
+      set: (parsed) => {
+        state.initialAmount = parsed;
+        try {
+          localStorage.setItem(AMOUNT_STORAGE_KEY, String(parsed));
+        } catch (_) {}
+        render();
+      },
+      kind: "money",
+      min: 0,
+      strictMin: true,
+      max: 1e12,
+      step: 100,
     });
   }
 
   function clearPeriodButtons() {
+    state.periodMonths = 0;
+    saveHistoryUi();
     document.querySelectorAll("#periodSelector .seg-btn").forEach((b) => b.classList.remove("active"));
+    Core.syncSegmentedAria("#periodSelector");
   }
 
   function initSeriesPills() {
-    seriesPillsEl.innerHTML = "";
-    getSeriesConfig().forEach((s) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `series-pill ${s.visible ? "active" : ""}`;
-      btn.style.setProperty("--pill-color", s.color);
-      btn.innerHTML = `<span class="pill-dot"></span><span>${s.label}</span>`;
-      btn.addEventListener("click", () => {
-        if (s.customRef) {
-          s.customRef.visible = !s.customRef.visible;
-          saveCustomRates();
-          btn.classList.toggle("active", s.customRef.visible);
-        } else {
-          const fixed = FIXED_BENCHMARKS.find((b) => b.id === s.id);
-          if (fixed) {
-            fixed.visible = !fixed.visible;
-            btn.classList.toggle("active", fixed.visible);
-          }
-        }
-        render();
-      });
-      seriesPillsEl.appendChild(btn);
-    });
+    renderSeriesManager();
   }
 
   function computeSliceMetrics() {
@@ -828,7 +946,8 @@
       }
     }
 
-    const datasets = getSeriesConfig().filter((s) => s.visible).map((s) => {
+    const visibleSeries = getSeriesConfig().filter((s) => s.visible);
+    const datasets = visibleSeries.map((s) => {
       const idxArr = fullIndex[s.id];
       const ipcaArr = fullIndex["ipca"];
       const points = [];
@@ -859,6 +978,7 @@
       }
 
       return {
+        seriesId: s.id,
         label: s.label,
         data: points,
         borderColor: s.color,
@@ -892,30 +1012,28 @@
       .sort((a, b) => (b.lastVal ?? -Infinity) - (a.lastVal ?? -Infinity));
   }
 
-  function renderMainChartLegend(datasets) {
+  function renderMainChartLegend() {
     if (!mainChartLegendEl) return;
-    const items = getMainChartLegendItems(datasets);
-    mainChartLegendEl.innerHTML = items
-      .map(
-        (it) => `
-        <span class="legend-chip">
-          <span class="legend-swatch" style="background:${it.color}"></span>
-          <span>${it.label}:</span>
-          <strong>${it.vStr}</strong>
-        </span>
-      `
-      )
-      .join("");
+    const allSeries = getSeriesConfig().map((s) => ({
+      id: s.id,
+      label: s.label,
+      color: s.color,
+      dashed: Boolean(s.dashed),
+      hidden: !s.visible,
+    }));
+    Core.renderChartLegend(mainChartLegendEl, allSeries, (item) => {
+      toggleSeriesById(item.id);
+    });
   }
 
   function renderChart() {
-    const styles = getComputedStyle(document.documentElement);
-    const textColor = styles.getPropertyValue("--text-muted").trim();
-    const gridColor = styles.getPropertyValue("--grid").trim();
-    const tooltipBg = styles.getPropertyValue("--tooltip-bg").trim() || "#0a2540";
-    const tooltipBorder = styles.getPropertyValue("--tooltip-border").trim() || "#1e3a5f";
-    const tooltipTitle = styles.getPropertyValue("--tooltip-title").trim() || "#ffffff";
-    const tooltipBody = styles.getPropertyValue("--tooltip-body").trim() || "#e2e8f0";
+    const theme = window.Core.getThemeColors();
+    const textColor = theme.textMuted;
+    const gridColor = theme.grid;
+    const tooltipBg = theme.tooltipBg;
+    const tooltipBorder = theme.tooltipBorder;
+    const tooltipTitle = theme.tooltipTitle;
+    const tooltipBody = theme.tooltipBody;
 
     const titles = {
       pct: "Rentabilidade Acumulada (%)",
@@ -940,6 +1058,7 @@
       type: "line",
       data: { labels, datasets },
       options: {
+        animation: { duration: 180 },
         responsive: true,
         maintainAspectRatio: false,
         interaction: {
@@ -984,7 +1103,7 @@
             grid: { color: gridColor },
             ticks: {
               color: textColor,
-              font: { family: "JetBrains Mono, monospace", size: 11 },
+              font: { family: theme.fontFamily, size: 11 },
               callback: (val) => {
                 if (state.metric === "brl") {
                   return "R$ " + Number(val).toLocaleString("pt-BR");
@@ -1152,7 +1271,7 @@
       }
       const latestLabel = DATA.length ? formatMonthLabel(DATA[DATA.length - 1].m) : "—";
       const reason = err && err.name === "AbortError" ? "tempo esgotado (15s)" : (err && err.message) || "erro de rede";
-      setSyncStatus("offline", `Base local até ${latestLabel} (offline)`, `Falha na sincronização: ${reason}`);
+      setSyncStatus("offline", `Base local até ${latestLabel} (offline — ${reason})`, `Falha na sincronização: ${reason}`);
       return;
     } finally {
       clearTimeout(timer);
@@ -1205,18 +1324,15 @@
     }
   }
 
+  function renderSummaryLabel() {
+    if (!histResultsSummaryEl || !DATA.length) return;
+    const count = state.endIdx - state.startIdx + 1;
+    histResultsSummaryEl.textContent =
+      `Resultados de ${formatMonthLabel(DATA[state.startIdx].m)} a ${formatMonthLabel(DATA[state.endIdx].m)} (${count} meses)`;
+  }
+
   function renderAnswer() {
-    const el = document.getElementById("ansHistory");
-    if (!el || !DATA.length || !fullIndex.cdi || !fullIndex.ipca) return;
-    const a = state.startIdx;
-    const b = state.endIdx + 1;
-    const cdiGrowth = fullIndex.cdi[b] / fullIndex.cdi[a];
-    const ipcaGrowth = fullIndex.ipca[b] / fullIndex.ipca[a];
-    const amount = state.initialAmount;
-    el.textContent =
-      `De ${formatMonthLabel(DATA[state.startIdx].m)} a ${formatMonthLabel(DATA[state.endIdx].m)}, ` +
-      `${formatBRL(amount)} aplicados no CDI viram ${formatBRL(amount * cdiGrowth)}. ` +
-      `A inflação (IPCA) no período foi de ${formatPct((ipcaGrowth - 1) * 100)}.`;
+    renderSummaryLabel();
   }
 
   window.updatePrintSummary = function updatePrintSummary() {
@@ -1248,23 +1364,21 @@
     } else if (activeTab === "comparator") {
       const modeBtn = document.querySelector("#compModeSelector .seg-btn.active");
       const compMode = modeBtn ? modeBtn.dataset.compmode : "eq";
+      const termVal = document.getElementById("sharedTermVal")?.value || "";
+      const termUnit = document.getElementById("sharedTermUnit")?.selectedOptions[0]?.textContent || "";
+      const sharedAmtRaw = document.getElementById("sharedAmount")?.value || "10000";
+      const sharedAmt = Core.parseBRNumber(sharedAmtRaw, true);
       if (compMode === "eq") {
         const eqTypeEl = document.getElementById("eqType");
         const eqTypeLabel = eqTypeEl?.selectedOptions[0]?.textContent || "";
         const eqRateVal = document.getElementById("eqRate")?.value || "";
         const eqTaxLabel = document.getElementById("eqTax")?.selectedOptions[0]?.textContent || "";
-        const eqTermVal = document.getElementById("eqTermVal")?.value || "";
-        const eqTermUnit = document.getElementById("eqTermUnit")?.selectedOptions[0]?.textContent || "";
-        const eqAmountVal = parseFloat(document.getElementById("eqAmount")?.value || "10000");
-        details = `Modo: Converter taxa • ${eqTypeLabel} (${eqRateVal}%) • ${eqTaxLabel} • Prazo: ${eqTermVal} ${eqTermUnit} • Base: ${formatBRL(Number.isFinite(eqAmountVal) ? eqAmountVal : 10000)}`;
+        details = `Modo: Converter taxa • ${eqTypeLabel} (${eqRateVal}) • ${eqTaxLabel} • Prazo: ${termVal} ${termUnit} • Valor: ${formatBRL(Number.isFinite(sharedAmt) ? sharedAmt : 10000)}`;
       } else {
-        const compTermVal = document.getElementById("compTermVal")?.value || "";
-        const compTermUnit = document.getElementById("compTermUnit")?.selectedOptions[0]?.textContent || "";
-        const compAmountVal = parseFloat(document.getElementById("compAmount")?.value || "10000");
         const offerNames = Array.from(document.querySelectorAll("#offersList .offer-name"))
           .map((inp) => inp.value.trim())
           .filter(Boolean);
-        details = `Modo: Comparar ofertas • Prazo: ${compTermVal} ${compTermUnit} • Valor: ${formatBRL(Number.isFinite(compAmountVal) ? compAmountVal : 10000)} • Ofertas: ${offerNames.join(", ") || "—"}`;
+        details = `Modo: Comparar ofertas • Prazo: ${termVal} ${termUnit} • Valor: ${formatBRL(Number.isFinite(sharedAmt) ? sharedAmt : 10000)} • Ofertas: ${offerNames.join(", ") || "—"}`;
       }
     } else if (activeTab === "simulator") {
       const modeBtn = document.querySelector("#simModeSelector .seg-btn.active");
@@ -1275,21 +1389,21 @@
       const bondRate = document.getElementById("simBondRate")?.value || "";
       const custody = document.getElementById("simCustody")?.value || "";
       if (simMode === "goal") {
-        const target = parseFloat(document.getElementById("simTargetNet")?.value || "0");
-        const mGoal = parseFloat(document.getElementById("simGoalMonthly")?.value || "0");
+        const target = Core.parseBRNumber(document.getElementById("simTargetNet")?.value || "0", true);
+        const mGoal = Core.parseBRNumber(document.getElementById("simGoalMonthly")?.value || "0", true);
         details = `Objetivo: Meta líquida (${formatBRL(Number.isFinite(target) ? target : 0)}, aporte mensal ${formatBRL(Number.isFinite(mGoal) ? mGoal : 0)}) • ${sDate} a ${eDate} • ${bondLabel} (${bondRate}%, B3 ${custody}%)`;
       } else {
-        const init = parseFloat(document.getElementById("simInitial")?.value || "0");
-        const monthly = parseFloat(document.getElementById("simMonthly")?.value || "0");
+        const init = Core.parseBRNumber(document.getElementById("simInitial")?.value || "0", true);
+        const monthly = Core.parseBRNumber(document.getElementById("simMonthly")?.value || "0", true);
         details = `Objetivo: Investimento (${formatBRL(Number.isFinite(init) ? init : 0)} + ${formatBRL(Number.isFinite(monthly) ? monthly : 0)}/mês) • ${sDate} a ${eDate} • ${bondLabel} (${bondRate}%, B3 ${custody}%)`;
       }
     } else if (activeTab === "runway") {
       const viewBtn = document.querySelector("#rwViewSelector .seg-btn.active");
       const viewLabel = viewBtn ? viewBtn.textContent.trim() : "";
-      const port = parseFloat(document.getElementById("rwPortfolio")?.value || "0");
-      const res = parseFloat(document.getElementById("rwReserve")?.value || "0");
-      const exp = parseFloat(document.getElementById("rwExpense")?.value || "0");
-      const sal = parseFloat(document.getElementById("rwSalary")?.value || "0");
+      const port = Core.parseBRNumber(document.getElementById("rwPortfolio")?.value || "0", true);
+      const res = Core.parseBRNumber(document.getElementById("rwReserve")?.value || "0", true);
+      const exp = Core.parseBRNumber(document.getElementById("rwExpense")?.value || "0", true);
+      const sal = Core.parseBRNumber(document.getElementById("rwSalary")?.value || "0", true);
       const nom = document.getElementById("rwNominal")?.value || "";
       const startY = document.getElementById("rwStartYear")?.value || "";
       const maxY = document.getElementById("rwMaxYears")?.value || "";
